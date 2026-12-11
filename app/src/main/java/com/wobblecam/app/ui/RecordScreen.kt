@@ -108,6 +108,9 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     var sheet by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<Recorder?>(null) }
+    var lost by remember { mutableStateOf(false) }
+    var showLost by remember { mutableStateOf(false) }
+    LaunchedEffect(lost, isFace) { showLost = false; if (lost && !isFace) { delay(1200); showLost = true } }
     var finishing by remember { mutableStateOf(false) }; var seconds by remember { mutableIntStateOf(0) }; var startedAt by remember { mutableLongStateOf(0L) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     val player = remember { MusicPlayer() }
@@ -119,6 +122,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     var flash by remember { mutableStateOf(false) }
 
     LaunchedEffect(filterId) { engine.onModelError = { m -> scope.launch { notice = m } }; engine.setEffect(filter.effect); anim = null }
+    LaunchedEffect(Unit) { engine.onInView = { seen -> scope.launch { lost = !seen } } }
     LaunchedEffect(size) { engine.scale = size }
     LaunchedEffect(front) { engine.frontCamera = front; engine.resetPosition(); torch = false }
     LaunchedEffect(notice) { if (notice != null) { delay(3500); notice = null } }
@@ -205,7 +209,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
         }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 14.dp)) {
-            notice?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(24.dp, 10.dp).clip(RoundedCornerShape(16.dp)).background(Ink).padding(16.dp, 10.dp), textAlign = TextAlign.Center) }
+            (notice ?: if (showLost) "${filter.name} is out of view. Tap Bring back." else null)?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(24.dp, 10.dp).clip(RoundedCornerShape(16.dp)).background(Ink).padding(16.dp, 10.dp), textAlign = TextAlign.Center) }
             (filter.effect as? Effect.Character)?.let { e ->
                 Joystick(Modifier.padding(start = 18.dp, bottom = 14.dp)) { x, y -> engine.joyX = x; engine.joyY = y }
                 LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,7 +233,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
                     if (finishing) CircularProgressIndicator(color = Lime) else Box(Modifier.size(if (recording) 32.dp else 64.dp).clip(RoundedCornerShape(if (recording) 9.dp else 32.dp)).background(if (photoMode) Color.White else Coral))
                 }
                 Column(Modifier.width(76.dp).graphicsLayer { alpha = if (isFace) 0f else 1f }.clickable(!isFace, "Bring the character back") { engine.resetPosition() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(InkSoft), Alignment.Center) { Icon(Icons.Rounded.CenterFocusStrong, null) }
+                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(if (showLost) Lime else InkSoft), Alignment.Center) { Icon(Icons.Rounded.CenterFocusStrong, null, tint = if (showLost) Ink else Color.White) }
                     Text("Bring back", fontSize = 12.sp, maxLines = 1)
                 }
             }

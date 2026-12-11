@@ -33,4 +33,4 @@ Make a folder in `app/src/main/assets/characters/<id>/` with `character.json`, t
 
 Not supported: Draco, Meshopt or KTX2 compression, and shape keys (they are ignored or refused).
 
-`python tools/make_mochi.py` rebuilds Mochi.
+The shipped characters are made by `python tools/make_characters.py`. Add `--preview sheet.png` to see them without a phone.

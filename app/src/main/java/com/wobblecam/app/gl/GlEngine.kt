@@ -82,6 +82,12 @@ class GlEngine {
     private var yaw = 0f
     private var placed = false
     private var flat = false
+    private var tracking = false
+    private var settleUntil = 0L
+    private var trackingSince = 0L
+    private var inView = true
+    /** Called on the drawing thread when the character leaves or returns to the picture. */
+    @Volatile var onInView: ((Boolean) -> Unit)? = null
     private val smooth = HashMap<Anchor, FloatArray>()
     private var smoothHeight = 0f
     private var faceFade = 0f
@@ -296,6 +302,7 @@ class GlEngine {
             Matrix.rotateM(model, 0, yaw + extraYaw, 0f, 1f, 0f)
             val s = if (stage != null) 1f else .85f * scale
             Matrix.scaleM(model, 0, s, s, s)
+            if (stage == null) checkInView()
             makeIdle()
             character?.let { c ->
                 c.animate(anim, (now - animStart) / 1e9f, clock, walk, stride)
@@ -347,7 +354,12 @@ class GlEngine {
         // How far the camera points up (+1) or down (-1); r[10] is the phone's own "towards you" axis in world space.
         val up = if (r == null) 0f else -r[10]
         val nowFlat = if (flat) up < -.74f || up > .3f else up < -.85f || up > .42f
-        if (nowFlat != flat) { flat = nowFlat; placed = false }
+        flat = nowFlat
+        // The motion sensor starts a moment after the camera. Placing the character before it has settled would leave it
+        // behind or beside the camera, so keep it in front until half a second after tracking starts.
+        val nowTracking = r != null && !frontCamera && !flat && !stage
+        if (nowTracking != tracking) { tracking = nowTracking; settleUntil = lastFrame + 500_000_000L; trackingSince = lastFrame; placed = false }
+        if (lastFrame < settleUntil && hypot(joyX, joyY) < .08f) placed = false
         when {
             stage -> Matrix.setLookAtM(view, 0, 0f, .85f, 2.5f, 0f, .3f, 0f, 0f, 1f, 0f)
             r == null || frontCamera || flat -> Matrix.setLookAtM(view, 0, 0f, EYE, 0f, 0f, EYE - .75f, -2.2f, 0f, 1f, 0f)
@@ -357,6 +369,16 @@ class GlEngine {
                 Matrix.translateM(view, 0, 0f, -EYE, 0f)
             }
         }
+    }
+
+    /** Motion sensors sometimes jump. Just after opening, a lost character is simply put back; later the screen offers to. */
+    private fun checkInView() {
+        val p = FloatArray(4); val q = FloatArray(4)
+        Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, .42f * scale, posZ, 1f), 0)
+        Matrix.multiplyMV(q, 0, proj, 0, p, 0)
+        val now = q[3] > 0f && kotlin.math.abs(q[0]) < q[3] * 1.15f && kotlin.math.abs(q[1]) < q[3] * 1.15f
+        if (!now && tracking && lastFrame - trackingSince < 4_000_000_000L && hypot(joyX, joyY) < .08f) { placed = false; return }
+        if (now != inView) { inView = now; onInView?.invoke(now) }
     }
 
     /** Puts the character on the floor in front of the phone, then applies the joystick. Returns walk amount. */
@@ -437,5 +459,9 @@ private class ModelCache {
     private val recent = object : LinkedHashMap<String, LoadedGlb>(4, .75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, LoadedGlb>) = size > 3
     }
-    @Synchronized fun get(pack: CharacterPackage): LoadedGlb = recent[pack.id] ?: LoadedGlb.load(pack).also { recent[pack.id] = it }
+    /** Loads outside the lock, so a character someone is waiting for never queues behind the card pictures. */
+    fun get(pack: CharacterPackage): LoadedGlb {
+        synchronized(recent) { recent[pack.id] }?.let { return it }
+        return LoadedGlb.load(pack).also { synchronized(recent) { recent[pack.id] = it } }
+    }
 }

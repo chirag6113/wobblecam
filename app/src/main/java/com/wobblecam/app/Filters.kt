@@ -34,7 +34,7 @@ private fun face(id: String, name: String, color: Long, effect: Effect.Face, hot
 /** The filters built from code. GLB characters are added by [Catalog]. */
 val FILTERS = listOf(
     pal("pup", "Biscuit", 0xFFFF9F5A, hot = true),
-    pal("noodle", "Noodle Man", 0xFF5CC8FF, hot = true),
+    pal("noodle", "Noodle Man", 0xFF5CC8FF),
     face(
         "bugeyes", "Bug Eyes", 0xFFC6F432,
         Effect.Face(listOf(Warp(Anchor.LEFT_EYE, .34f, .62f), Warp(Anchor.RIGHT_EYE, .34f, .62f))), hot = true,

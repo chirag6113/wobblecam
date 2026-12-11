@@ -1,0 +1,42 @@
+{
+  "id": "croak",
+  "name": "Croak",
+  "color": "#FFCF70",
+  "categories": [
+    "PALS"
+  ],
+  "hot": false,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Dance",
+      "clip": "Dance",
+      "sound": "dance"
+    },
+    {
+      "label": "Leap",
+      "clip": "Leap",
+      "sound": "jump"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave",
+      "sound": "wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump",
+      "sound": "jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin",
+      "sound": "spin"
+    }
+  ]
+}

@@ -81,17 +81,29 @@ class Store(private val context: Context) {
     }
 }
 
-/** Pictures of the 3D characters, rendered once per app start. */
+/** Pictures of the 3D characters, drawn by the app itself once and then kept until the next update. */
 object Thumbs {
     val images = mutableStateMapOf<String, ImageBitmap>()
-    private var started = false
+    private var folder: File? = null
 
-    fun load() {
-        if (started) return
-        started = true
+    fun load(context: Context) {
+        if (folder != null) return
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val root = File(context.cacheDir, "thumbs")
+        val dir = File(root, "$version").also { folder = it }
         thread(name = "thumbs") {
+            root.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
+            dir.mkdirs()
+            val missing = Catalog.all.filter { f ->
+                val id = (f.effect as? Effect.Character)?.id ?: return@filter false
+                val kept = File(dir, "$id.png").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+                if (kept != null) images[id] = kept.asImageBitmap()
+                kept == null
+            }
+            if (missing.isEmpty()) return@thread
             val engine = GlEngine()
-            for (f in Catalog.all) draw(engine, f)
+            // Characters built from code are quick, so they go first and the home screen fills at once.
+            for (f in missing.sortedBy { (it.effect as Effect.Character).pack != null }) draw(engine, f)
             engine.release()
         }
     }
@@ -101,6 +113,12 @@ object Thumbs {
 
     private fun draw(engine: GlEngine, filter: Filter) {
         val pal = filter.effect as? Effect.Character ?: return
-        engine.thumbnail(pal, 320)?.let { images[pal.id] = it.asImageBitmap() }
+        val picture = engine.thumbnail(pal, 320) ?: return
+        images[pal.id] = picture.asImageBitmap()
+        runCatching {
+            val part = File(folder, "${pal.id}.part")
+            part.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            part.renameTo(File(folder, "${pal.id}.png"))
+        }
     }
 }

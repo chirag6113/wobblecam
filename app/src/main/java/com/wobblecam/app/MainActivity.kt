@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         Catalog.load(applicationContext)
-        Thumbs.load()
+        Thumbs.load(applicationContext)
         setContent {
             WobbleTheme {
                 BackHandler(model.stack.size > 1) { model.back() }

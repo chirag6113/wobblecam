@@ -72,17 +72,19 @@ class CharacterPackage(
 object Catalog {
     private const val MAX_BYTES = 60L * 1024 * 1024
     val added = mutableStateListOf<Filter>()
-    private var shipped = emptyList<Filter>()
     private var loaded = false
-    val all get() = shipped + FILTERS + added
+    /** HOT ones first. */
+    private var builtIn = FILTERS
+    val all get() = builtIn + added
 
     fun load(context: Context) {
         if (loaded) return
         loaded = true
         val assets = context.assets
-        shipped = assets.list("characters").orEmpty().mapNotNull { dir ->
+        val shipped = assets.list("characters").orEmpty().mapNotNull { dir ->
             runCatching { CharacterPackage.read(JSONObject(assets.open("characters/$dir/character.json").bufferedReader().use { it.readText() }), null) { assets.open("characters/$dir/$it") }.toFilter() }.getOrNull()
         }
+        builtIn = (shipped + FILTERS).sortedByDescending { it.hot }
         root(context).listFiles()?.sortedByDescending { it.lastModified() }?.forEach { d -> runCatching { readFolder(d) }.onSuccess { added += it } }
     }
 

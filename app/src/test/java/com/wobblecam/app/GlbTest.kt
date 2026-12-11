@@ -51,6 +51,25 @@ class GlbTest {
         for (i in before.indices) assertEquals(before[i], pose.world[i], .15f)
     }
 
+    /** The same checks for every character that ships with the app. */
+    @Test fun everyShippedCharacterWorks() {
+        val folders = File("src/main/assets/characters").listFiles()!!.filter { it.isDirectory }
+        assertTrue(folders.size >= 9)
+        for (dir in folders) {
+            val p = CharacterPackage.read(JSONObject(File(dir, "character.json").readText()), null) { File(dir, it).inputStream() }
+            val g = Glb.parse(p.readModel())
+            assertEquals(dir.name, p.id); assertTrue(FILTERS.none { it.id == p.id })
+            for (c in listOf(p.idle, p.walk, p.run) + p.moves.map { it.clip }) assertNotNull("${p.id} $c", p.clip(g, c))
+            for (m in p.moves) assertNotNull("${p.id} ${m.label}", p.sound(m))
+            for (c in g.clips) {
+                val pose = GlbPose(g); pose.update(c, 0f); val first = pose.world.copyOf()
+                repeat(12) { pose.update(c, c.seconds / 13); val b = g.bounds(pose); assertTrue("${p.id} ${c.name} ${b.toList()}", b.all { it.isFinite() } && b[1] > -.3f && b[4] < 2.1f && b[3] - b[0] < 1.6f) }
+                val last = GlbPose(g).apply { update(c, c.seconds * .9999f) }.world
+                for (i in first.indices) assertEquals("${p.id} ${c.name} loops", first[i], last[i], .03f)
+            }
+        }
+    }
+
     @Test fun badFilesGiveAReadableMessage() {
         for (bad in listOf(ByteArray(0), ByteArray(500), bytes.copyOf(200), bytes.copyOf(bytes.size / 2))) {
             val e = runCatching { Glb.parse(bad) }.exceptionOrNull()
