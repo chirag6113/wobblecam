@@ -1,0 +1,20 @@
+{
+  "id": "mochi",
+  "name": "Mochi",
+  "color": "#7FD8C4",
+  "categories": ["PALS"],
+  "hot": true,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    { "label": "Dance", "clip": "Dance", "sound": "dance" },
+    { "label": "Wave", "clip": "Wave", "sound": "wave" },
+    { "label": "Jump", "clip": "Jump", "sound": "jump" },
+    { "label": "Spin", "clip": "Spin", "sound": "spin" },
+    { "label": "Backflip", "clip": "Backflip", "sound": "flip" }
+  ]
+}
