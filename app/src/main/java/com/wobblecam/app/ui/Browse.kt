@@ -112,7 +112,7 @@ private val PAGES = listOf(
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sky).clickable { go(Screen.Choose(Category.FACE)) }.padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Funny Face", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Black)
-                Text("Stretch, shrink and swirl", color = Ink, fontSize = 14.sp)
+                Text("Stretch, shrink, swirl", color = Ink, fontSize = 13.sp, maxLines = 1)
             }
             FilterArt(filterById("bugeyes"), Modifier.size(84.dp))
             FilterArt(filterById("bigmouth"), Modifier.size(84.dp))

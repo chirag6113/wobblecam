@@ -81,6 +81,7 @@ class GlEngine {
     private var posZ = -2.2f
     private var yaw = 0f
     private var placed = false
+    private var flat = false
     private val smooth = HashMap<Anchor, FloatArray>()
     private var smoothHeight = 0f
     private var faceFade = 0f
@@ -342,9 +343,14 @@ class GlEngine {
     private fun updateCamera(aspect: Float, stage: Boolean) {
         Matrix.perspectiveM(proj, 0, FOV, aspect, .05f, 40f)
         val r = rotation
+        // Lying flat or pointing at the ceiling there is no floor ahead to stand on, so use a fixed view until the phone is held up.
+        // How far the camera points up (+1) or down (-1); r[10] is the phone's own "towards you" axis in world space.
+        val up = if (r == null) 0f else -r[10]
+        val nowFlat = if (flat) up < -.74f || up > .3f else up < -.85f || up > .42f
+        if (nowFlat != flat) { flat = nowFlat; placed = false }
         when {
             stage -> Matrix.setLookAtM(view, 0, 0f, .85f, 2.5f, 0f, .3f, 0f, 0f, 1f, 0f)
-            r == null || frontCamera -> Matrix.setLookAtM(view, 0, 0f, EYE, 0f, 0f, EYE - .75f, -2.2f, 0f, 1f, 0f)
+            r == null || frontCamera || flat -> Matrix.setLookAtM(view, 0, 0f, EYE, 0f, 0f, EYE - .75f, -2.2f, 0f, 1f, 0f)
             else -> {
                 // Sensor world is Z-up, ours is Y-up. Then drop by eye height so y = 0 is the floor.
                 Matrix.multiplyMM(view, 0, r, 0, Y_TO_Z_UP, 0)

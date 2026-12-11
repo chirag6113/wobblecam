@@ -179,7 +179,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
             EngineView(engine, Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ -> size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += pan.x * .4f }
             })
-            if (!isFace) VerticalSlider(size, { size = it }, Modifier.align(Alignment.CenterEnd).padding(end = 6.dp, bottom = 190.dp))
+            if (!isFace) VerticalSlider(size, { size = it }, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 128.dp))
         }
 
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -279,12 +279,14 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
         val provider = ProcessCameraProvider.awaitInstance(context)
         fun selector(w: Int, h: Int) = ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
             .setResolutionStrategy(ResolutionStrategy(Size(w, h), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
-        val preview = Preview.Builder().setResolutionSelector(selector(1280, 720)).build().apply { setSurfaceProvider(ContextCompat.getMainExecutor(context), engine::provideCamera) }
+        val want = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        // Left alone, many phones drop to 15 frames a second indoors. Ask for the steadiest range that tops out at 30.
+        val rate = runCatching { provider.getCameraInfo(want).supportedFrameRateRanges }.getOrNull().orEmpty().filter { it.upper == 30 }.maxByOrNull { it.lower }
+        val preview = Preview.Builder().setResolutionSelector(selector(1280, 720)).apply { if (rate != null) setTargetFrameRate(rate) }.build().apply { setSurfaceProvider(ContextCompat.getMainExecutor(context), engine::provideCamera) }
         val cases = ArrayList<UseCase>().apply { add(preview) }
         val tracker = if (faces) FaceTracker({ front }) { engine.face = it } else null
         if (tracker != null) cases += ImageAnalysis.Builder().setResolutionSelector(selector(640, 360)).build().apply { setAnalyzer(executor, tracker) }
         try {
-            val want = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             if (!provider.hasCamera(want)) { onError("This phone doesn't have a ${if (front) "front" else "back"} camera."); return@LaunchedEffect }
             provider.unbindAll()
             onCamera(provider.bindToLifecycle(owner, want, *cases.toTypedArray()))
