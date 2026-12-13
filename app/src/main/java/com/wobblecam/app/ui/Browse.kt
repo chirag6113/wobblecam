@@ -11,9 +11,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -37,97 +40,78 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wobblecam.app.*
-import com.wobblecam.app.gl.Anim
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class Page(val id: String, val anim: Anim, val title: String, val text: String)
-private val PAGES = listOf(
-    Page("pup", Anim.WAVE, "Meet your new co-star", "Drop a 3D pal into your room and film together."),
-    Page("noodle", Anim.DANCE, "You call the moves", "Make them dance, jump, spin and run with the joystick."),
-    Page("alien", Anim.JUMP, "Get a little weird", "Bend your face, add a beat and share the video."),
-)
-
-@Composable fun IntroScreen(onDone: () -> Unit) {
-    val engine = rememberEngine()
-    val pager = rememberPagerState { PAGES.size }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(pager.currentPage) {
-        val p = PAGES[pager.currentPage]
-        engine.stageColor = filterById(p.id).color
-        engine.setEffect(filterById(p.id).effect)
-        engine.play(Move(p.title, p.anim), toggle = false)
-    }
-    Box(Modifier.fillMaxSize()) {
-        EngineView(engine, Modifier.fillMaxSize())
-        HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(36.dp, 36.dp)).background(Ink).navigationBarsPadding().padding(28.dp, 30.dp, 28.dp, 148.dp)) {
-                    Text(PAGES[i].title, style = Title.copy(fontSize = 30.sp, lineHeight = 34.sp))
-                    Text(PAGES[i].text, Modifier.padding(top = 10.dp), color = Mist, fontSize = 17.sp, lineHeight = 24.sp)
+@Composable fun HomeScreen(go: (Screen) -> Unit) = Column(Modifier.fillMaxSize().background(Paper)) {
+    Column(Modifier.weight(1f).statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), Arrangement.spacedBy(24.dp)) {
+        Row(Modifier.fillMaxWidth().padding(20.dp, 10.dp, 16.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(buildAnnotatedString { append("Wobble"); withStyle(SpanStyle(Violet)) { append("Cam") } }, Modifier.weight(1f), style = Title.copy(fontSize = 30.sp))
+            RoundButton(Icons.Rounded.Settings, "Settings", light = true) { go(Screen.Settings) }
+        }
+        Hero { go(Screen.Record(it)) }
+        for (c in listOf(Category.VIRAL, Category.CATS, Category.FESTIVE, Category.ANIME, Category.RIDES, Category.PALS, Category.MONSTERS, Category.SPOOKY, Category.FACE)) {
+            val list = filtersIn(c)
+            if (list.isNotEmpty()) Column {
+                Row(Modifier.fillMaxWidth().clickable { go(Screen.Choose(c)) }.padding(20.dp, 4.dp, 20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.label, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text("See all", color = Violet, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(list.take(12), key = { it.id }) { f -> FilterCard(f, Modifier.width(112.dp), small = true) { go(Screen.Record(f.id)) } }
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(PAGES.size) { val on = it == pager.currentPage; Box(Modifier.size(if (on) 24.dp else 8.dp, 8.dp).clip(CircleShape).background(if (on) Lime else Mist.copy(alpha = .4f))) }
-            }
-            Spacer(Modifier.height(22.dp))
-            val last = pager.currentPage == PAGES.lastIndex
-            BigButton(if (last) "Start playing" else "Next", Modifier.fillMaxWidth()) { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }
+    }
+    Surface(color = Color.White, shadowElevation = 14.dp) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarButton("Home", Icons.Rounded.Home, true) {}
+            BarButton("Filters", Icons.Rounded.GridView) { go(Screen.Choose(Category.ALL)) }
+            Box(Modifier.padding(horizontal = 8.dp).size(58.dp).clip(CircleShape).background(Violet).clickable(role = Role.Button) { go(Screen.Record(filtersIn(Category.VIRAL).first().id)) }, Alignment.Center) { Icon(Icons.Rounded.Videocam, "Open camera", Modifier.size(30.dp), tint = Color.White) }
+            BarButton("Trending", Icons.Rounded.Whatshot) { go(Screen.Trending) }
+            BarButton("My videos", Icons.Rounded.VideoLibrary) { go(Screen.Collection) }
         }
     }
 }
 
-@Composable fun HomeScreen(go: (Screen) -> Unit) =
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).systemBarsPadding().padding(20.dp), Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("WobbleCam", style = Title.copy(fontSize = 34.sp))
-                Text("Who are we filming with today?", color = Mist, fontSize = 15.sp)
-            }
-            RoundButton(Icons.Rounded.Settings, "Settings") { go(Screen.Settings) }
-        }
-        val hero = filterById("pup")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(Color(hero.color)).clickable { go(Screen.Choose(Category.ALL)) }) {
-            Box(Modifier.fillMaxWidth().height(236.dp)) {
-                FilterArt(filterById("penguin"), Modifier.align(Alignment.BottomStart).size(172.dp))
-                FilterArt(filterById("alien"), Modifier.align(Alignment.BottomEnd).size(172.dp))
-                FilterArt(hero, Modifier.align(Alignment.BottomCenter).size(236.dp))
-            }
-            Row(Modifier.fillMaxWidth().background(Ink.copy(alpha = .92f)).padding(20.dp, 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("All filters", fontSize = 22.sp, fontWeight = FontWeight.Black)
-                    Text("${Catalog.all.size} pals, rides and faces", color = Mist, fontSize = 14.sp)
-                }
-                BigButton("Start") { go(Screen.Choose(Category.ALL)) }
-            }
-        }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sky).clickable { go(Screen.Choose(Category.FACE)) }.padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Funny Face", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Black)
-                Text("Stretch, shrink, swirl", color = Ink, fontSize = 13.sp, maxLines = 1)
-            }
-            FilterArt(filterById("bugeyes"), Modifier.size(84.dp))
-            FilterArt(filterById("bigmouth"), Modifier.size(84.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Tile("Trending", Icons.Rounded.Whatshot, Coral, Modifier.weight(1f)) { go(Screen.Trending) }
-            Tile("Collection", Icons.Rounded.VideoLibrary, Grape, Modifier.weight(1f)) { go(Screen.Collection) }
-        }
+@Composable private fun RowScope.BarButton(text: String, icon: ImageVector, on: Boolean = false, onClick: () -> Unit) =
+    Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab, onClick = onClick), Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(icon, null, Modifier.size(25.dp), tint = if (on) Violet else Mist); Text(text, color = if (on) Violet else Mist, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 
-@Composable private fun Tile(text: String, icon: ImageVector, color: Color, modifier: Modifier, onClick: () -> Unit) =
-    Column(modifier.clip(RoundedCornerShape(28.dp)).background(color).clickable(onClick = onClick).padding(18.dp), Arrangement.spacedBy(26.dp)) {
-        Icon(icon, null, Modifier.size(34.dp), tint = Ink)
-        Text(text, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+/** A live 3D stage: the biggest characters dance here, one after another. */
+@Composable private fun Hero(onFilm: (String) -> Unit) {
+    val stars = remember { filtersIn(Category.VIRAL).take(6) }
+    val engine = rememberEngine(); val pager = rememberPagerState { stars.size }; val star = stars[pager.currentPage]
+    LaunchedEffect(pager.currentPage) {
+        val e = star.effect as? Effect.Character ?: return@LaunchedEffect
+        engine.stageClose = true; engine.stageColor = star.color; engine.setEffect(e); engine.play(e.moves.first(), toggle = false)
     }
+    LaunchedEffect(Unit) { while (true) { delay(6000); if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % stars.size) } }
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color.White)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.12f).background(Color(star.color))) {
+            EngineView(engine, Modifier.fillMaxSize())
+            HorizontalPager(pager, Modifier.fillMaxSize()) { i -> Box(Modifier.fillMaxSize().clickable { onFilm(stars[i].id) }) }
+            Dots(stars.size, pager.currentPage, Modifier.align(Alignment.BottomCenter).padding(12.dp), Color.White)
+        }
+        Row(Modifier.fillMaxWidth().padding(18.dp, 14.dp, 14.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(star.name, fontSize = 21.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("Trending now", color = Mist, fontSize = 14.sp) }
+            BigButton("Film now", icon = Icons.Rounded.Videocam) { onFilm(star.id) }
+        }
+    }
+}
 
 @Composable fun ChooseScreen(start: Category, onBack: () -> Unit, onPick: (String) -> Unit) {
     var category by rememberSaveable { mutableStateOf(start) }
@@ -149,7 +133,7 @@ private val PAGES = listOf(
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             for (c in Category.entries) {
                 val on = c == category
-                Text(c.label, Modifier.clip(CircleShape).background(if (on) Lime else InkSoft).clickable { category = c }.padding(18.dp, 12.dp), color = if (on) Ink else Color.White, fontWeight = FontWeight.Bold)
+                Text(c.label, Modifier.clip(CircleShape).background(if (on) Violet else Color.White).clickable { category = c }.padding(18.dp, 11.dp), color = if (on) Color.White else Ink, fontWeight = FontWeight.Bold)
             }
         }
         LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -157,7 +141,7 @@ private val PAGES = listOf(
             items(filtersIn(category), key = { it.id }) { f ->
                 Box {
                     FilterCard(f) { onPick(f.id) }
-                    if (category == Category.MINE) RoundButton(Icons.Rounded.Delete, "Delete ${f.name}", Modifier.align(Alignment.TopEnd).padding(8.dp)) { removing = f }
+                    if (category == Category.MINE) RoundButton(Icons.Rounded.Delete, "Delete ${f.name}", modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { removing = f }
                 }
             }
         }
@@ -170,17 +154,17 @@ private val PAGES = listOf(
 }
 
 @Composable private fun AddCard(busy: Boolean, onClick: () -> Unit) =
-    Column(Modifier.clip(RoundedCornerShape(28.dp)).background(InkSoft).clickable(!busy, onClick = onClick).fillMaxWidth().aspectRatio(.86f).padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        if (busy) CircularProgressIndicator(color = Lime) else Icon(Icons.Rounded.Add, null, Modifier.size(44.dp), tint = Lime)
+    Column(Modifier.clip(RoundedCornerShape(28.dp)).background(Lilac).clickable(!busy, onClick = onClick).fillMaxWidth().aspectRatio(.8f).padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        if (busy) CircularProgressIndicator() else Icon(Icons.Rounded.Add, null, Modifier.size(44.dp), tint = Violet)
         Text(if (busy) "Adding…" else "Add a character", Modifier.padding(top = 10.dp), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
         if (!busy) Text("GLB or ZIP file", color = Mist, fontSize = 13.sp)
     }
 
-private fun fileName(context: Context, uri: Uri): String =
+internal fun fileName(context: Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "My character"
 
 @Composable fun TrendingScreen(onBack: () -> Unit, onUse: (String) -> Unit) {
-    val list = remember { Catalog.all.filter { (it.effect as? Effect.Character)?.moves?.isNotEmpty() == true }.sortedByDescending { it.hot } }
+    val list = remember { Catalog.all.filter { (it.effect as? Effect.Character)?.moves?.isNotEmpty() == true } }
     val engine = rememberEngine()
     val pager = rememberPagerState { list.size }
     LaunchedEffect(pager.currentPage) {
@@ -193,16 +177,14 @@ private fun fileName(context: Context, uri: Uri): String =
     Box(Modifier.fillMaxSize()) {
         EngineView(engine, Modifier.fillMaxSize())
         VerticalPager(pager, Modifier.fillMaxSize()) { i ->
-            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp, 24.dp, 24.dp, 36.dp)) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    Text(list[i].name, color = Ink, style = Title.copy(fontSize = 38.sp))
-                    Spacer(Modifier.height(14.dp))
-                    BigButton("Film with ${list[i].name}", Modifier.fillMaxWidth(), Ink, Color.White) { onUse(list[i].id) }
-                    if (i == 0) Text("Swipe up for more", Modifier.fillMaxWidth().padding(top = 12.dp), color = Ink, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp)) {
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(list[i].name, style = Title.copy(fontSize = 30.sp)); Text(if (i == 0) "Swipe up for more" else "${i + 1} of ${list.size}", Modifier.padding(top = 2.dp, bottom = 14.dp), color = Mist)
+                    BigButton("Film with ${list[i].name}", Modifier.fillMaxWidth(), icon = Icons.Rounded.Videocam) { onUse(list[i].id) }
                 }
             }
         }
-        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(16.dp), onClick = onBack)
+        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(16.dp), light = true, onClick = onBack)
     }
 }
 
@@ -213,15 +195,15 @@ private fun fileName(context: Context, uri: Uri): String =
         SettingRow(Icons.Rounded.CameraAlt, "Permissions", "Camera and microphone access") {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         }
-        SettingRow(Icons.Rounded.Replay, "Watch the intro again", "The three welcome pages", onIntro)
+        SettingRow(Icons.Rounded.Replay, "Watch the intro again", "See the three welcome pages", onIntro)
         Text("Faces are tracked on your phone. Videos stay here until you share them.", Modifier.padding(24.dp, 18.dp), color = Mist, fontSize = 14.sp, lineHeight = 20.sp)
         Text("Version ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}", Modifier.padding(horizontal = 24.dp), color = Mist, fontSize = 13.sp)
     }
 }
 
 @Composable private fun SettingRow(icon: ImageVector, text: String, sub: String, onClick: () -> Unit) =
-    Row(Modifier.padding(16.dp, 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(InkSoft).clickable(onClick = onClick).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Lime)
+    Row(Modifier.padding(16.dp, 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).clickable(onClick = onClick).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Violet)
         Spacer(Modifier.width(16.dp))
         Column { Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp); Text(sub, color = Mist, fontSize = 14.sp) }
     }

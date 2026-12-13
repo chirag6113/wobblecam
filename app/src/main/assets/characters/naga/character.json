@@ -1,0 +1,30 @@
+{
+  "id": "naga",
+  "name": "Naga",
+  "color": "#FFC24D",
+  "categories": [
+    "PALS"
+  ],
+  "hot": false,
+  "order": 27,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Snake dance",
+      "clip": "Snake dance"
+    },
+    {
+      "label": "Strike",
+      "clip": "Strike"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

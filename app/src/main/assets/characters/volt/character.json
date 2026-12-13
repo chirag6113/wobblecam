@@ -1,0 +1,35 @@
+{
+  "id": "volt",
+  "name": "Volt GT",
+  "color": "#FFC83D",
+  "categories": [
+    "VIRAL",
+    "RIDES"
+  ],
+  "hot": true,
+  "order": 3,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Donut",
+      "clip": "Donut"
+    },
+    {
+      "label": "Drift",
+      "clip": "Drift"
+    },
+    {
+      "label": "Backflip",
+      "clip": "Backflip"
+    },
+    {
+      "label": "Bounce",
+      "clip": "Bounce"
+    }
+  ]
+}

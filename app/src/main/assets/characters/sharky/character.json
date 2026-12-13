@@ -1,0 +1,47 @@
+{
+  "id": "sharky",
+  "name": "Sharky",
+  "color": "#8DE8E0",
+  "categories": [
+    "VIRAL",
+    "PALS"
+  ],
+  "hot": true,
+  "order": 13,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Swim",
+      "clip": "Swim"
+    },
+    {
+      "label": "Roar",
+      "clip": "Roar"
+    },
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

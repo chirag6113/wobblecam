@@ -1,0 +1,43 @@
+{
+  "id": "gufo",
+  "name": "Gufo Ananasso",
+  "color": "#FF8A65",
+  "categories": [
+    "VIRAL",
+    "MONSTERS"
+  ],
+  "hot": false,
+  "order": 41,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Headbang",
+      "clip": "Headbang"
+    },
+    {
+      "label": "Aura",
+      "clip": "Aura"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

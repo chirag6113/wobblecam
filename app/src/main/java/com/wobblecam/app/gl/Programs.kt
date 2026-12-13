@@ -5,13 +5,6 @@ import android.opengl.GLES20
 import android.opengl.Matrix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sign
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 internal fun program(vertex: String, fragment: String): Int {
     fun compile(type: Int, src: String): Int {
@@ -48,150 +41,29 @@ class Mesh(data: FloatArray) {
     }
 }
 
-/** Grid of [u] x [v] quads where [f] returns position + normal for each corner. */
-private fun grid(u: Int, v: Int, f: (Float, Float) -> FloatArray): FloatArray {
-    val out = ArrayList<Float>(u * v * 36)
-    for (i in 0 until u) for (j in 0 until v) {
-        val a = f(i / u.toFloat(), j / v.toFloat()); val b = f((i + 1) / u.toFloat(), j / v.toFloat())
-        val c = f((i + 1) / u.toFloat(), (j + 1) / v.toFloat()); val d = f(i / u.toFloat(), (j + 1) / v.toFloat())
-        for (p in arrayOf(a, b, c, a, c, d)) p.forEach { out.add(it) }
-    }
-    return out.toFloatArray()
-}
-
-/** e = 1 is a sphere; smaller values square it off into a soft-edged box. */
-private fun superball(e: Float, u: Int, v: Int) = grid(u, v) { s, t ->
-    fun pw(x: Float, k: Float) = sign(x) * abs(x).pow(k)
-    val a = s * 2f * PI.toFloat(); val b = (t - .5f) * PI.toFloat()
-    val cb = cos(b).coerceAtLeast(0f); val n = 2f - e
-    val nx = pw(cb, n) * pw(sin(a), n); val ny = pw(sin(b), n); val nz = pw(cb, n) * pw(cos(a), n)
-    val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-    floatArrayOf(pw(cb, e) * pw(sin(a), e), pw(sin(b), e), pw(cb, e) * pw(cos(a), e), nx / l, ny / l, nz / l)
-}
-
-/** Base radius 1 at y = 0, [top] radius at y = 1, with both ends closed. */
-private fun frustum(top: Float, u: Int): FloatArray {
-    val side = grid(u, 1) { s, t ->
-        val a = s * 2f * PI.toFloat(); val r = 1f + (top - 1f) * t; val ny = 1f - top; val l = sqrt(1f + ny * ny)
-        floatArrayOf(sin(a) * r, t, cos(a) * r, sin(a) / l, ny / l, cos(a) / l)
-    }
-    fun cap(y: Float, r: Float, n: Float) = grid(u, 1) { s, t -> val a = s * 2f * PI.toFloat(); floatArrayOf(sin(a) * r * t, y, cos(a) * r * t, 0f, n, 0f) }
-    return side + cap(0f, 1f, -1f) + cap(1f, top, 1f)
-}
-
-class SceneProgram {
-    private val prog = program(
-        """
-        uniform mat4 uMvp; uniform mat4 uModel; uniform mat4 uNormal; uniform mat4 uView;
-        attribute vec3 aPos; attribute vec3 aNormal;
-        varying vec3 vN; varying vec3 vE;
-        void main() {
-            vN = (uNormal * vec4(aNormal, 0.0)).xyz;
-            vE = -(uView * uModel * vec4(aPos, 1.0)).xyz;
-            vE = (vec4(vE, 0.0) * uView).xyz;
-            gl_Position = uMvp * vec4(aPos, 1.0);
-        }
-        """.trimIndent(),
-        """
-        precision mediump float;
-        uniform vec3 uColor; uniform float uGloss;
-        varying vec3 vN; varying vec3 vE;
-        void main() {
-            vec3 n = normalize(vN); vec3 e = normalize(vE);
-            vec3 l = normalize(vec3(0.45, 0.85, 0.5));
-            float wrap = clamp(dot(n, l) * 0.6 + 0.4, 0.0, 1.0);
-            vec3 ambient = mix(vec3(0.42, 0.38, 0.46), vec3(0.62, 0.66, 0.72), n.y * 0.5 + 0.5);
-            float spec = pow(max(dot(n, normalize(l + e)), 0.0), 42.0) * uGloss;
-            float rim = pow(1.0 - max(dot(n, e), 0.0), 3.0) * 0.22;
-            gl_FragColor = vec4(uColor * (ambient + wrap * 0.62) + spec + rim * uColor, 1.0);
-        }
-        """.trimIndent(),
-    )
-    private val shadowProg = program(
+/** A soft round shadow under the character. */
+class ShadowProgram {
+    private val id = program(
         "uniform mat4 uMvp; attribute vec3 aPos; attribute vec3 aNormal; varying vec2 vP; void main() { vP = aPos.xz; gl_Position = uMvp * vec4(aPos + aNormal * 0.0, 1.0); }",
-        "precision mediump float; uniform float uAlpha; varying vec2 vP; void main() { float d = clamp(1.0 - length(vP), 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, d * d * uAlpha + d * uAlpha * 0.5); }",
+        "precision mediump float; varying vec2 vP; void main() { float d = clamp(1.0 - length(vP), 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, d * d * 0.5 + d * 0.25); }",
     )
-    private val uMvp = loc("uMvp"); private val uModel = loc("uModel"); private val uNormal = loc("uNormal")
-    private val uView = loc("uView"); private val uColor = loc("uColor"); private val uGloss = loc("uGloss")
-    private val sMvp = GLES20.glGetUniformLocation(shadowProg, "uMvp"); private val sAlpha = GLES20.glGetUniformLocation(shadowProg, "uAlpha")
-    private fun loc(n: String) = GLES20.glGetUniformLocation(prog, n)
-
-    private val meshes = mapOf(
-        Shape.BALL to Mesh(superball(1f, 28, 18)), Shape.BOX to Mesh(superball(.32f, 32, 24)),
-        Shape.TUBE to Mesh(frustum(1f, 28)), Shape.CONE to Mesh(frustum(.02f, 24)),
-    )
+    private val uMvp = GLES20.glGetUniformLocation(id, "uMvp")
     private val floor = Mesh(floatArrayOf(-1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f))
+    private val mvp = FloatArray(16)
 
-    private class Item(val shape: Shape, val color: FloatArray, val gloss: Float, val model: FloatArray, val mvp: FloatArray, val normal: FloatArray)
-    private val items = ArrayList<Item>()
-    private val view = FloatArray(16)
-    private val shadowMvp = FloatArray(16)
-    private var shadowAlpha = 0f
-
-    /** Works out every matrix once; [draw] can then run for the preview and the encoder. */
-    fun prepare(c: Character, model: FloatArray, view: FloatArray, proj: FloatArray) {
-        items.clear()
-        view.copyInto(this.view)
+    /** Works out the matrix once; [draw] can then run for the preview and the encoder. */
+    fun prepare(model: FloatArray, view: FloatArray, proj: FloatArray) {
         val vp = FloatArray(16); Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        visit(c.root, model, vp)
-        prepareShadow(model, view, proj, c.root.pose.ty.coerceAtLeast(0f), c.root.pose.tx)
-    }
-
-    fun prepareShadow(model: FloatArray, view: FloatArray, proj: FloatArray, lift: Float = 0f, x: Float = 0f) {
-        val vp = FloatArray(16); Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        val size = .42f * (1f - lift * .4f).coerceAtLeast(.3f)
-        val m = model.copyOf(); Matrix.translateM(m, 0, x, .004f, 0f); Matrix.scaleM(m, 0, size, 1f, size)
-        Matrix.multiplyMM(shadowMvp, 0, vp, 0, m, 0)
-        shadowAlpha = .5f * (1f - lift * .7f).coerceAtLeast(.15f)
-    }
-
-    private fun visit(j: Joint, parent: FloatArray, vp: FloatArray) {
-        val p = j.pose; val m = parent.copyOf()
-        Matrix.translateM(m, 0, j.x + p.tx, j.y + p.ty, j.z)
-        val pivot = if (j.name == "root") .42f else 0f // flips turn around the middle, not the feet
-        if (pivot != 0f) Matrix.translateM(m, 0, 0f, pivot, 0f)
-        if (p.ry != 0f) Matrix.rotateM(m, 0, p.ry, 0f, 1f, 0f)
-        if (p.rx != 0f) Matrix.rotateM(m, 0, p.rx, 1f, 0f, 0f)
-        if (p.rz != 0f) Matrix.rotateM(m, 0, p.rz, 0f, 0f, 1f)
-        if (pivot != 0f) Matrix.translateM(m, 0, 0f, -pivot, 0f)
-        if (p.sy != 1f) { val w = 1f / sqrt(p.sy); Matrix.scaleM(m, 0, w, p.sy, w) }
-        for (part in j.parts) {
-            val w = m.copyOf()
-            Matrix.translateM(w, 0, part.x, part.y, part.z)
-            if (part.rz != 0f) Matrix.rotateM(w, 0, part.rz, 0f, 0f, 1f)
-            if (part.rx != 0f) Matrix.rotateM(w, 0, part.rx, 1f, 0f, 0f)
-            Matrix.scaleM(w, 0, part.sx, part.sy, part.sz)
-            val mvp = FloatArray(16); Matrix.multiplyMM(mvp, 0, vp, 0, w, 0)
-            val inv = FloatArray(16); val normal = FloatArray(16)
-            Matrix.invertM(inv, 0, w, 0); Matrix.transposeM(normal, 0, inv, 0)
-            // Keep normals in a range mediump can handle.
-            val k = minOf(part.sx, part.sy, part.sz); for (i in 0..11) normal[i] *= k
-            items += Item(part.shape, FloatArray(3).also { rgb(part.color, it) }, part.gloss, w, mvp, normal)
-        }
-        j.kids.forEach { visit(it, m, vp) }
-    }
-
-    fun drawShadow() {
-        GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glDepthMask(false)
-        GLES20.glUseProgram(shadowProg)
-        GLES20.glUniformMatrix4fv(sMvp, 1, false, shadowMvp, 0); GLES20.glUniform1f(sAlpha, shadowAlpha)
-        floor.draw()
-        GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
+        val m = model.copyOf(); Matrix.translateM(m, 0, 0f, .004f, 0f); Matrix.scaleM(m, 0, .42f, 1f, .42f)
+        Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
     }
 
     fun draw() {
-        drawShadow()
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glUseProgram(prog)
-        GLES20.glUniformMatrix4fv(uView, 1, false, view, 0)
-        for (i in items) {
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, i.mvp, 0); GLES20.glUniformMatrix4fv(uModel, 1, false, i.model, 0)
-            GLES20.glUniformMatrix4fv(uNormal, 1, false, i.normal, 0)
-            GLES20.glUniform3fv(uColor, 1, i.color, 0); GLES20.glUniform1f(uGloss, i.gloss)
-            meshes.getValue(i.shape).draw()
-        }
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        GLES20.glUseProgram(id); GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        floor.draw()
+        GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
     }
 }
 
@@ -244,7 +116,8 @@ class BackgroundProgram {
         void main() {
             float floorMask = smoothstep(0.32, 0.30, vUv.y);
             float glow = 1.0 - smoothstep(0.0, 0.75, length((vUv - vec2(0.5, 0.5)) * vec2(0.8, 1.0)));
-            vec3 c = mix(uColor * 0.62, uColor, glow);
+            vec2 q = vUv - vec2(0.5, 0.42); float ray = smoothstep(-0.08, 0.08, sin(atan(q.y, q.x) * 12.0));
+            vec3 c = mix(uColor * 0.66, uColor, glow) * (1.0 + 0.10 * ray * smoothstep(0.05, 0.4, length(q)));
             gl_FragColor = vec4(mix(c, uColor * 0.78, floorMask * 0.7), 1.0);
         }
         """.trimIndent(),

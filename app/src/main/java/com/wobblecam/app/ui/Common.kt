@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,38 +39,43 @@ import com.wobblecam.app.gl.GlEngine
 import kotlin.math.cos
 import kotlin.math.sin
 
-val Ink = Color(0xFF17123A)
-val InkSoft = Color(0xFF261F57)
-val Lime = Color(0xFFC6F432)
-val Coral = Color(0xFFFF6B5E)
-val Sky = Color(0xFF5CC8FF)
-val Grape = Color(0xFFB58CFF)
-val Mist = Color(0xFFC9C3EC)
+val Paper = Color(0xFFF6F5FB)
+val Ink = Color(0xFF1F1B33)
+val Mist = Color(0xFF716C86)
+val Violet = Color(0xFF6A47FF)
+val Lilac = Color(0xFFEAE5FF)
+val Sun = Color(0xFFFFC83A)
+val Coral = Color(0xFFF0475A)
 val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-.5).sp)
 
 @Composable fun WobbleTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = darkColorScheme(
-        primary = Lime, onPrimary = Ink, secondary = Coral, background = Ink, surface = InkSoft, surfaceContainerLow = InkSoft,
-        surfaceContainerHigh = InkSoft, onSurface = Color.White, onBackground = Color.White, onSurfaceVariant = Mist,
+    colorScheme = lightColorScheme(
+        primary = Violet, onPrimary = Color.White, secondary = Sun, background = Paper, surface = Color.White, surfaceContainerLow = Paper,
+        surfaceContainerHigh = Color.White, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Mist, secondaryContainer = Lilac,
     ),
-) { CompositionLocalProvider(LocalContentColor provides Color.White, content = content) }
+) { CompositionLocalProvider(LocalContentColor provides Ink, content = content) }
 
 @Composable fun BigButton(
-    text: String, modifier: Modifier = Modifier, color: Color = Lime, ink: Color = Ink,
+    text: String, modifier: Modifier = Modifier, color: Color = Violet, ink: Color = Color.White,
     icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit,
-) = Button(onClick, modifier.heightIn(min = 56.dp), enabled, RoundedCornerShape(20.dp), ButtonDefaults.buttonColors(color, ink)) {
+) = Button(onClick, modifier.heightIn(min = 54.dp), enabled, RoundedCornerShape(18.dp), ButtonDefaults.buttonColors(color, ink)) {
     if (icon != null) { Icon(icon, null); Spacer(Modifier.width(8.dp)) }
     Text(text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
 }
 
-@Composable fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, active: Boolean = false, size: Dp = 48.dp, onClick: () -> Unit) =
-    Box(modifier.size(size).clip(CircleShape).background(if (active) Lime else Color(0x99110C2E)).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
-        Icon(icon, label, tint = if (active) Ink else Color.White)
+/** Dark glass over the camera, or white on a light page. */
+@Composable fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, light: Boolean = false, onClick: () -> Unit) =
+    Box(modifier.size(46.dp).clip(CircleShape).background(if (light) Color.White else Color(0x73000000)).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
+        Icon(icon, label, tint = if (light) Ink else Color.White)
     }
+
+@Composable fun Dots(count: Int, at: Int, modifier: Modifier = Modifier, color: Color = Violet) = Row(modifier, Arrangement.spacedBy(6.dp)) {
+    repeat(count) { Box(Modifier.size(if (it == at) 22.dp else 7.dp, 7.dp).clip(CircleShape).background(color.copy(alpha = if (it == at) 1f else .4f))) }
+}
 
 @Composable fun TopBar(title: String, onBack: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", light = true, onClick = onBack)
         Spacer(Modifier.width(14.dp))
         Text(title, style = Title)
     }
@@ -119,16 +125,24 @@ val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpa
     }
 }
 
-@Composable fun FilterCard(filter: Filter, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.clip(RoundedCornerShape(28.dp)).background(Color(filter.color)).clickable(role = Role.Button, onClick = onClick)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            FilterArt(filter, Modifier.fillMaxWidth().aspectRatio(1.08f).padding(10.dp))
-            Text(
-                filter.name, Modifier.fillMaxWidth().background(Ink.copy(alpha = .9f)).padding(12.dp, 11.dp),
-                fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+/** Rays and a glow behind a character, in the filter's own colour. */
+@Composable fun Burst(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.background(color)) {
+    val c = Offset(size.width / 2, size.height * .5f); val r = size.maxDimension
+    for (i in 0 until 12) {
+        val a = i * Math.PI.toFloat() / 6; val b = a + Math.PI.toFloat() / 12
+        drawPath(Path().apply { moveTo(c.x, c.y); lineTo(c.x + cos(a) * r, c.y + sin(a) * r); lineTo(c.x + cos(b) * r, c.y + sin(b) * r); close() }, Color.White.copy(alpha = .13f))
+    }
+    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), c, size.minDimension * .62f), size.minDimension * .62f, c)
+}
+
+@Composable fun FilterCard(filter: Filter, modifier: Modifier = Modifier, small: Boolean = false, onClick: () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(if (small) 20.dp else 26.dp)).background(Color.White).clickable(role = Role.Button, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Burst(Color(filter.color), Modifier.fillMaxSize())
+            FilterArt(filter, Modifier.align(Alignment.Center).fillMaxSize(if (filter.effect is Effect.Face) .8f else 1f))
+            if (filter.hot && !small) Text("HOT", Modifier.padding(10.dp).clip(CircleShape).background(Color.White).padding(10.dp, 4.dp), color = Coral, fontSize = 12.sp, fontWeight = FontWeight.Black)
         }
-        if (filter.hot) Text("HOT", Modifier.padding(12.dp).clip(CircleShape).background(Ink).padding(10.dp, 4.dp), color = Lime, fontSize = 12.sp, fontWeight = FontWeight.Black)
+        Text(filter.name, Modifier.fillMaxWidth().padding(6.dp, if (small) 9.dp else 13.dp), fontWeight = FontWeight.ExtraBold, fontSize = if (small) 13.sp else 16.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
 /** The GL output. The engine decides what is drawn in it. */

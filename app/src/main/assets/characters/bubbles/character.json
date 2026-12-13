@@ -1,0 +1,46 @@
+{
+  "id": "bubbles",
+  "name": "Bubbles",
+  "color": "#5CC8FF",
+  "categories": [
+    "PALS"
+  ],
+  "hot": false,
+  "order": 30,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Swim",
+      "clip": "Swim"
+    },
+    {
+      "label": "Shuffle",
+      "clip": "Shuffle"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

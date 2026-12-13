@@ -95,15 +95,15 @@ object Thumbs {
             root.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
             dir.mkdirs()
             val missing = Catalog.all.filter { f ->
-                val id = (f.effect as? Effect.Character)?.id ?: return@filter false
-                val kept = File(dir, "$id.png").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+                if (f.effect !is Effect.Character) return@filter false
+                val id = f.effect.id
+                val kept = f.effect.pack.picture()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: File(dir, "$id.png").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
                 if (kept != null) images[id] = kept.asImageBitmap()
                 kept == null
             }
             if (missing.isEmpty()) return@thread
             val engine = GlEngine()
-            // Characters built from code are quick, so they go first and the home screen fills at once.
-            for (f in missing.sortedBy { (it.effect as Effect.Character).pack != null }) draw(engine, f)
+            for (f in missing) draw(engine, f)
             engine.release()
         }
     }
@@ -113,7 +113,7 @@ object Thumbs {
 
     private fun draw(engine: GlEngine, filter: Filter) {
         val pal = filter.effect as? Effect.Character ?: return
-        val picture = engine.thumbnail(pal, 320) ?: return
+        val picture = engine.thumbnail(pal, 400) ?: return
         images[pal.id] = picture.asImageBitmap()
         runCatching {
             val part = File(folder, "${pal.id}.part")

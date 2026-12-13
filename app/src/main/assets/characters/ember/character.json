@@ -3,9 +3,10 @@
   "name": "Ember",
   "color": "#FFD98A",
   "categories": [
-    "PALS"
+    "MONSTERS"
   ],
-  "hot": true,
+  "hot": false,
+  "order": 28,
   "model": "model.glb",
   "height": 1.0,
   "yaw": 0,
@@ -14,29 +15,32 @@
   "run": "Run",
   "moves": [
     {
-      "label": "Dance",
-      "clip": "Dance",
-      "sound": "dance"
+      "label": "Fly",
+      "clip": "Fly"
     },
     {
-      "label": "Fly",
-      "clip": "Fly",
-      "sound": "fly"
+      "label": "Roar",
+      "clip": "Roar"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
     },
     {
       "label": "Wave",
-      "clip": "Wave",
-      "sound": "wave"
+      "clip": "Wave"
     },
     {
       "label": "Jump",
-      "clip": "Jump",
-      "sound": "jump"
+      "clip": "Jump"
     },
     {
       "label": "Spin",
-      "clip": "Spin",
-      "sound": "spin"
+      "clip": "Spin"
     }
   ]
 }

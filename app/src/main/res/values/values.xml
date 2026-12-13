@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">WobbleCam</string>
-    <color name="ink">#17123A</color>
-    <color name="lime">#C6F432</color>
-    <style name="Theme.Wobble" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ink</item>
+    <color name="ink">#2A1E5C</color>
+    <color name="brand">#6A47FF</color>
+    <color name="sun">#FFC83A</color>
+    <style name="Theme.Wobble" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch</item>
     </style>
 </resources>

@@ -10,8 +10,8 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** A loop synthesised on the phone, so there is nothing to download and nothing to license. */
-data class Track(val id: String, val name: String, val mood: String, val bpm: Int, val chords: List<Int>, val melody: List<Int?>, val swing: Float = 0f)
+/** A loop synthesised on the phone, so there is nothing to download and nothing to license. [make] replaces the built-in band. */
+data class Track(val id: String, val name: String, val mood: String, val bpm: Int, val chords: List<Int>, val melody: List<Int?>, val swing: Float = 0f, val make: (() -> ShortArray)? = null)
 
 // Chords are root notes (MIDI); melodies are semitones above the root, one per half beat, null = rest.
 val TRACKS = listOf(
@@ -24,7 +24,7 @@ val TRACKS = listOf(
 object Music {
     private val cache = HashMap<String, ShortArray>()
 
-    @Synchronized fun pcm(track: Track): ShortArray = cache.getOrPut(track.id) { render(track) }
+    @Synchronized fun pcm(track: Track): ShortArray = track.make?.let { if (track.id == "phone") it() else cache.getOrPut(track.id, it) } ?: cache.getOrPut(track.id) { render(track) }
 
     internal fun render(t: Track): ShortArray {
         val rate = Recorder.RATE

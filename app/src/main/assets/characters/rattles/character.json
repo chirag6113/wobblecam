@@ -1,0 +1,47 @@
+{
+  "id": "rattles",
+  "name": "Rattles",
+  "color": "#6C63FF",
+  "categories": [
+    "VIRAL",
+    "SPOOKY"
+  ],
+  "hot": false,
+  "order": 21,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Robot",
+      "clip": "Robot"
+    },
+    {
+      "label": "Headbang",
+      "clip": "Headbang"
+    },
+    {
+      "label": "Moonwalk",
+      "clip": "Moonwalk"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

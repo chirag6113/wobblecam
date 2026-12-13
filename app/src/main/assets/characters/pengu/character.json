@@ -1,0 +1,48 @@
+{
+  "id": "pengu",
+  "name": "Pengu",
+  "color": "#8FE0FF",
+  "categories": [
+    "VIRAL",
+    "FESTIVE",
+    "PALS"
+  ],
+  "hot": false,
+  "order": 17,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Waddle",
+      "clip": "Waddle"
+    },
+    {
+      "label": "Slip",
+      "clip": "Slip"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

@@ -3,10 +3,10 @@
   "name": "Boo",
   "color": "#8E7BFF",
   "categories": [
-    "PALS",
-    "FESTIVE"
+    "SPOOKY"
   ],
   "hot": false,
+  "order": 23,
   "model": "model.glb",
   "height": 1.0,
   "yaw": 0,
@@ -15,29 +15,32 @@
   "run": "Run",
   "moves": [
     {
-      "label": "Dance",
-      "clip": "Dance",
-      "sound": "dance"
+      "label": "Boo!",
+      "clip": "Boo!"
     },
     {
-      "label": "Boo!",
-      "clip": "Boo!",
-      "sound": "fly"
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
     },
     {
       "label": "Wave",
-      "clip": "Wave",
-      "sound": "wave"
+      "clip": "Wave"
     },
     {
       "label": "Jump",
-      "clip": "Jump",
-      "sound": "jump"
+      "clip": "Jump"
     },
     {
       "label": "Spin",
-      "clip": "Spin",
-      "sound": "spin"
+      "clip": "Spin"
     }
   ]
 }

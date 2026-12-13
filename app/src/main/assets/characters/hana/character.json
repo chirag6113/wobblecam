@@ -1,0 +1,47 @@
+{
+  "id": "hana",
+  "name": "Hana",
+  "color": "#A0E7FF",
+  "categories": [
+    "VIRAL",
+    "ANIME"
+  ],
+  "hot": true,
+  "order": 5,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Shuffle",
+      "clip": "Shuffle"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

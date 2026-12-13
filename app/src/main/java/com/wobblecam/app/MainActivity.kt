@@ -15,13 +15,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
 import com.wobblecam.app.ui.*
 import java.io.File
 
 sealed interface Screen {
+    data object Splash : Screen
     data object Intro : Screen
     data object Home : Screen
     data class Choose(val category: Category) : Screen
@@ -36,7 +39,7 @@ sealed interface Screen {
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
-    val stack = mutableStateListOf<Screen>(if (store.introDone) Screen.Home else Screen.Intro)
+    val stack = mutableStateListOf<Screen>(Screen.Splash)
     fun go(s: Screen) { stack.add(s) }
     fun swap(s: Screen) { stack[stack.lastIndex] = s }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -55,9 +58,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             WobbleTheme {
                 BackHandler(model.stack.size > 1) { model.back() }
-                Box(Modifier.fillMaxSize().background(Ink)) {
+                val dark = model.stack.last().let { it is Screen.Record || it == Screen.Splash }
+                LaunchedEffect(dark) { WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+                Box(Modifier.fillMaxSize().background(Paper)) {
                     AnimatedContent(model.stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { s ->
                         when (s) {
+                            Screen.Splash -> SplashScreen { if (model.stack.last() == Screen.Splash) model.swap(if (model.store.introDone) Screen.Home else Screen.Intro) }
                             Screen.Intro -> IntroScreen { model.store.introDone = true; model.home() }
                             Screen.Home -> HomeScreen(model::go)
                             is Screen.Choose -> ChooseScreen(s.category, model::back) { model.go(Screen.Record(it)) }

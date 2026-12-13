@@ -1,0 +1,47 @@
+{
+  "id": "nacho",
+  "name": "Nacho",
+  "color": "#FF8A6B",
+  "categories": [
+    "VIRAL",
+    "PALS"
+  ],
+  "hot": false,
+  "order": 16,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Shuffle",
+      "clip": "Shuffle"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Headbang",
+      "clip": "Headbang"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

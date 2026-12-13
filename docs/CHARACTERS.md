@@ -14,15 +14,16 @@ Make a folder in `app/src/main/assets/characters/<id>/` with `character.json`, t
 |---|---|
 | `id`, `name` | unique id, name shown on the card |
 | `color` | card colour, `#RRGGBB` |
-| `categories` | `PALS`, `RIDES`, `FESTIVE` |
+| `categories` | `VIRAL`, `CATS`, `FESTIVE`, `PALS`, `MONSTERS`, `ANIME`, `SPOOKY`, `RIDES` |
+| `order` | place in the lists, lowest first |
 | `hot` | shows the HOT badge |
 | `model` | GLB file name |
 | `height` | size in the room; 1.0 matches the other characters |
 | `yaw` | degrees to turn the model if it doesn't face forward (+Z) |
 | `idle`, `walk`, `run` | animation names inside the GLB |
-| `moves` | buttons: `label`, `clip` (animation name), optional `sound` |
+| `moves` | buttons: `label`, `clip` (animation name), optional `sound` (the shipped ones have none: sounds have their own tab) |
 
-`sound` is a built-in one (`dance`, `wave`, `jump`, `spin`, `flip`, `fly`) or a 16-bit PCM `.wav` in the folder.
+`sound` is a built-in one (`dance`, `wave`, `jump`, `spin`, `flip`, `fly`), a sound board one (`boom`, `airhorn`, `womp` and the rest in `record/Memes.kt`) or a 16-bit PCM `.wav` in the folder.
 
 ## What the model can contain
 
@@ -33,4 +34,15 @@ Make a folder in `app/src/main/assets/characters/<id>/` with `character.json`, t
 
 Not supported: Draco, Meshopt or KTX2 compression, and shape keys (they are ignored or refused).
 
-The shipped characters are made by `python tools/make_characters.py`. Add `--preview sheet.png` to see them without a phone.
+## Making the shipped characters
+
+    python tools/studio.py [--preview sheet.png] [id ...]      (needs numpy, scipy, scikit-image, Pillow and Blender)
+    python tools/people.py                                     the welcome pictures
+
+- `tools/cast.py`, `tools/cast2.py` – the characters: shapes, paint and moves. `SHELVES` in `cast2.py` sets categories and order.
+- `tools/parts.py` – shared shapes, skeleton and dance moves.
+- `tools/studio.py` – builds the mesh, paints the texture, adds knees and elbows, keeps feet on the floor, writes the GLB. Blender (`unwrap_blender.py`) only simplifies and unwraps.
+
+`thumb.webp` is the card picture. Without it the app draws one itself on first start, so after changing a character delete it, run the app once, and copy the PNG from `cache/thumbs` back as WebP.
+
+All characters are our own designs. Please don't add characters, cars or logos that belong to someone else: Google Play removes apps for that.

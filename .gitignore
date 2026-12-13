@@ -6,3 +6,4 @@ local.properties
 .kotlin/
 *.jks
 *.apk
+__pycache__/

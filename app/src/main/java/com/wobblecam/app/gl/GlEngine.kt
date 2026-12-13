@@ -58,9 +58,6 @@ class GlEngine {
     private val camMatrix = FloatArray(16)
 
     private var effect: Effect? = null
-    private var character: Character? = null
-    private var anim = Anim.IDLE
-    private var animStart = 0L
     private val epoch = System.nanoTime()
     private var lastFrame = 0L
 
@@ -74,8 +71,9 @@ class GlEngine {
     @Volatile var rotation: FloatArray? = null
     @Volatile var face: FacePoints? = null
     @Volatile var stageColor: Long? = null
+    /** True fills the stage with the character, for a short wide view like the one on the home screen. */
+    @Volatile var stageClose = false
 
-    private var stride = 0f
     private var capture: ((Bitmap) -> Unit)? = null
     private var posX = 0f
     private var posZ = -2.2f
@@ -98,7 +96,7 @@ class GlEngine {
     /** Called on the drawing thread when a GLB character can't be shown. */
     @Volatile var onModelError: ((String) -> Unit)? = null
 
-    private lateinit var scene: SceneProgram
+    private lateinit var shadow: ShadowProgram
     private lateinit var glbProgram: GlbProgram
     private lateinit var background: BackgroundProgram
 
@@ -109,21 +107,17 @@ class GlEngine {
     fun setEffect(value: Effect) = post {
         effect = value
         val pal = value as? Effect.Character
-        character = pal?.takeIf { it.pack == null }?.let { buildCharacter(it.id) }
         makeIdle(); glb?.release(); glb = null
         pal?.pack?.let { load(value, it) }
-        anim = Anim.IDLE; clip = null
+        clip = null
         placed = false
         smooth.clear()
     }
 
     /** Plays an animation; asking for the one already playing stops it. */
     fun play(move: Move, toggle: Boolean = true) = post {
-        val stop = toggle && anim == move.anim && clip == move.clip
-        anim = if (stop) Anim.IDLE else move.anim
-        clip = if (stop) null else move.clip
+        clip = if (toggle && clip == move.clip) null else move.clip
         restart = true
-        animStart = System.nanoTime()
     }
 
     private fun load(wanted: Effect, pack: CharacterPackage) = thread(name = "glb-load") {
@@ -183,26 +177,23 @@ class GlEngine {
 
     /** Renders a character on a transparent background, for cards and buttons. Blocks; call off the main thread. */
     fun thumbnail(pal: Effect.Character, size: Int): Bitmap? {
-        val id = pal.id
         var bitmap: Bitmap? = null
-        val source = pal.pack?.let { runCatching { models.get(it) }.getOrNull() ?: return null }
+        val source = runCatching { models.get(pal.pack) }.getOrNull() ?: return null
         blocking {
             bitmap = offscreen(size, size) {
             GLES20.glViewport(0, 0, size, size)
             GLES20.glClearColor(0f, 0f, 0f, 0f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             val view = FloatArray(16); val proj = FloatArray(16); val model = FloatArray(16)
-            Matrix.setLookAtM(view, 0, .55f, .8f, 2.1f, 0f, if (id == "noodle") .56f else if (id == "alien") .54f else if (id == "car") .22f else .48f, 0f, 0f, 1f, 0f)
-            Matrix.perspectiveM(proj, 0, if (id == "noodle" || id == "alien") 34f else if (id == "car") 27f else 31f, 1f, .1f, 10f)
+            // Low, long models (cars) are seen from the side and closer.
+            val low = source.tall < .6f; val side = if (low) 1.5f else .5f
+            Matrix.setLookAtM(view, 0, side, .8f, if (low) 1.6f else 2.1f, 0f, source.tall * .5f, 0f, 0f, 1f, 0f)
+            Matrix.perspectiveM(proj, 0, if (low) 26f else 30f, 1f, .1f, 10f)
             Matrix.setIdentityM(model, 0)
-            if (source == null) {
-                val c = buildCharacter(id)
-                c.animate(if (id == "car") Anim.IDLE else Anim.WAVE, .2f, .35f, 0f)
-                scene.prepare(c, model, view, proj); scene.draw()
-            } else GlbRenderer(glbProgram, source).run {
-                scene.prepareShadow(model, view, proj)
-                animate(null, 0f, 0f, false); prepare(model, view, proj)
-                scene.drawShadow(); draw(); release()
+            GlbRenderer(glbProgram, source).run {
+                shadow.prepare(model, view, proj)
+                repeat(6) { animate(pal.moves.find { it.label == "Wave" }?.clip, 0f, .05f, false) }; prepare(model, view, proj)
+                shadow.draw(); draw(); release()
             }
             }
         }
@@ -238,7 +229,7 @@ class GlEngine {
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         makeIdle()
-        scene = SceneProgram(); glbProgram = GlbProgram(); background = BackgroundProgram()
+        shadow = ShadowProgram(); glbProgram = GlbProgram(); background = BackgroundProgram()
     }
 
     private fun chooseConfig(samples: Int): EGLConfig? {
@@ -289,11 +280,10 @@ class GlEngine {
         val now = System.nanoTime()
         val dt = ((now - lastFrame) / 1e9f).coerceIn(0f, .1f)
         lastFrame = now
-        val clock = (now - epoch) / 1e9f
         val stage = stageColor
 
         val warp = if (stage == null) updateFace(dt) else null
-        if (character != null || glb != null) {
+        if (glb != null) {
             val aspect = targets[0].w.toFloat() / targets[0].h
             updateCamera(aspect, stage != null)
             val walk = updateMotion(dt, stage != null)
@@ -304,13 +294,9 @@ class GlEngine {
             Matrix.scaleM(model, 0, s, s, s)
             if (stage == null) checkInView()
             makeIdle()
-            character?.let { c ->
-                c.animate(anim, (now - animStart) / 1e9f, clock, walk, stride)
-                scene.prepare(c, model, view, proj)
-            }
             glb?.let { g ->
                 g.animate(clip, walk, dt, restart); restart = false
-                scene.prepareShadow(model, view, proj)
+                shadow.prepare(model, view, proj)
                 g.prepare(model, view, proj)
             }
         }
@@ -330,8 +316,7 @@ class GlEngine {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (stage != null) background.drawStage(stage.toInt())
         else if (hasFrame) background.drawCamera(camTexId, camMatrix, camAspect, w.toFloat() / h, warp)
-        if (character != null) scene.draw()
-        glb?.let { scene.drawShadow(); it.draw() }
+        glb?.let { shadow.draw(); it.draw() }
     }
 
     private fun offscreen(w: Int, h: Int, draw: () -> Unit): Bitmap? {
@@ -348,7 +333,7 @@ class GlEngine {
     }
 
     private fun updateCamera(aspect: Float, stage: Boolean) {
-        Matrix.perspectiveM(proj, 0, FOV, aspect, .05f, 40f)
+        Matrix.perspectiveM(proj, 0, if (stage && stageClose) 33f else FOV, aspect, .05f, 40f)
         val r = rotation
         // Lying flat or pointing at the ceiling there is no floor ahead to stand on, so use a fixed view until the phone is held up.
         // How far the camera points up (+1) or down (-1); r[10] is the phone's own "towards you" axis in world space.
@@ -361,6 +346,7 @@ class GlEngine {
         if (nowTracking != tracking) { tracking = nowTracking; settleUntil = lastFrame + 500_000_000L; trackingSince = lastFrame; placed = false }
         if (lastFrame < settleUntil && hypot(joyX, joyY) < .08f) placed = false
         when {
+            stage && stageClose -> Matrix.setLookAtM(view, 0, 0f, .75f, 2.5f, 0f, .46f, 0f, 0f, 1f, 0f)
             stage -> Matrix.setLookAtM(view, 0, 0f, .85f, 2.5f, 0f, .3f, 0f, 0f, 1f, 0f)
             r == null || frontCamera || flat -> Matrix.setLookAtM(view, 0, 0f, EYE, 0f, 0f, EYE - .75f, -2.2f, 0f, 1f, 0f)
             else -> {
@@ -402,7 +388,6 @@ class GlEngine {
         if (amount > .08f) {
             val mx = hx * joyY - hz * joyX; val mz = hz * joyY + hx * joyX
             val speed = if (amount > RUN_FROM) 2f else .9f
-            stride += dt * if (amount > RUN_FROM) 15f else 8f
             val nx = posX + mx * speed * dt; val nz = posZ + mz * speed * dt
             if (hypot(nx, nz) in .4f..7f) { posX = nx; posZ = nz }
             val want = Math.toDegrees(atan2(mx, mz).toDouble()).toFloat() - extraYaw

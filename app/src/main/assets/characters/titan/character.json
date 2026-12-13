@@ -1,0 +1,48 @@
+{
+  "id": "titan",
+  "name": "Titan 7",
+  "color": "#9AD0FF",
+  "categories": [
+    "VIRAL",
+    "ANIME",
+    "MONSTERS"
+  ],
+  "hot": false,
+  "order": 15,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Robot",
+      "clip": "Robot"
+    },
+    {
+      "label": "Flex",
+      "clip": "Flex"
+    },
+    {
+      "label": "Stomp",
+      "clip": "Stomp"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "santa",
+  "name": "Santa Nick",
+  "color": "#2FA866",
+  "categories": [
+    "VIRAL",
+    "FESTIVE"
+  ],
+  "hot": true,
+  "order": 6,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Twerk",
+      "clip": "Twerk"
+    },
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Aura",
+      "clip": "Aura"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

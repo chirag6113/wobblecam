@@ -1,0 +1,43 @@
+{
+  "id": "rocco",
+  "name": "Rocco",
+  "color": "#FFB84D",
+  "categories": [
+    "VIRAL",
+    "PALS"
+  ],
+  "hot": false,
+  "order": 37,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Shuffle",
+      "clip": "Shuffle"
+    },
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

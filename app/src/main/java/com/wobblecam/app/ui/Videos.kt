@@ -95,13 +95,13 @@ import java.io.File
         Row(Modifier.fillMaxWidth().padding(20.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Saved!", style = Title.copy(fontSize = 32.sp))
-                Text(if (s.inGallery) "It's in your gallery and Collection" else "It's in your Collection. Adding it to the gallery failed.", color = Mist)
+                Text(if (s.inGallery) "It's in your gallery and My videos" else "It's in My videos. Adding it to the gallery failed.", color = Mist)
             }
-            RoundButton(Icons.Rounded.Home, "Home", onClick = onHome)
+            RoundButton(Icons.Rounded.Home, "Home", light = true, onClick = onHome)
         }
         Player(s.video, Modifier.weight(1f))
         Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
-            BigButton("Film again", Modifier.weight(1f), InkSoft, Color.White) { onAgain(s.filterId) }
+            BigButton("Film again", Modifier.weight(1f), Lilac, Violet) { onAgain(s.filterId) }
             BigButton("Share", Modifier.weight(1f), icon = Icons.Rounded.Share) { store.share(s.video) }
         }
     }
@@ -110,18 +110,18 @@ import java.io.File
 @Composable fun CollectionScreen(store: Store, onBack: () -> Unit, onOpen: (File) -> Unit, onCreate: () -> Unit) {
     val videos = remember { store.videos() }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TopBar("Collection", onBack)
+        TopBar("My videos", onBack)
         if (videos.isEmpty()) Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            FilterArt(filterById("pup"), Modifier.size(190.dp))
+            FilterArt(filterById("bananacat"), Modifier.size(190.dp))
             Text("Nothing here yet", style = Title)
             Text("Film something silly and it will show up here.", Modifier.padding(top = 6.dp, bottom = 22.dp), color = Mist, textAlign = TextAlign.Center)
             BigButton("Pick a filter", onClick = onCreate)
         } else LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(videos, key = { it.name }) { f ->
                 val poster by produceState<ImageBitmap?>(null, f) { value = withContext(Dispatchers.IO) { store.poster(f)?.asImageBitmap() } }
-                Box(Modifier.aspectRatio(9f / 14f).clip(RoundedCornerShape(22.dp)).background(InkSoft).clickable { onOpen(f) }, Alignment.Center) {
+                Box(Modifier.aspectRatio(9f / 14f).clip(RoundedCornerShape(22.dp)).background(Lilac).clickable { onOpen(f) }, Alignment.Center) {
                     poster?.let { Image(it, if (f.isPhoto) "Open photo" else null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    if (!f.isPhoto) Icon(Icons.Rounded.PlayCircle, "Play video", Modifier.size(46.dp))
+                    if (!f.isPhoto) Icon(Icons.Rounded.PlayCircle, "Play video", Modifier.size(46.dp), tint = Color.White)
                 }
             }
         }
@@ -132,8 +132,8 @@ import java.io.File
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween) {
-            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
-            RoundButton(Icons.Rounded.Delete, "Delete") { confirm = true }
+            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", light = true, onClick = onBack)
+            RoundButton(Icons.Rounded.Delete, "Delete", light = true) { confirm = true }
         }
         if (video.isPhoto) {
             val photo by produceState<ImageBitmap?>(null, video) { value = withContext(Dispatchers.IO) { store.poster(video, full = true)?.asImageBitmap() } }
@@ -141,5 +141,5 @@ import java.io.File
         } else Player(video, Modifier.weight(1f).fillMaxWidth())
         BigButton("Share", Modifier.fillMaxWidth().padding(horizontal = 20.dp), icon = Icons.Rounded.Share) { store.share(video) }
     }
-    if (confirm) Confirm(if (video.isPhoto) "Delete this photo?" else "Delete this video?", "It will be removed from your Collection. The copy in your gallery stays.", "Delete", "Cancel", { video.delete(); onBack() }) { confirm = false }
+    if (confirm) Confirm(if (video.isPhoto) "Delete this photo?" else "Delete this video?", "It will be removed from My videos. The copy in your gallery stays.", "Delete", "Cancel", { video.delete(); onBack() }) { confirm = false }
 }

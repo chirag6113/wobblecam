@@ -3,9 +3,10 @@
   "name": "Mochi",
   "color": "#7FD8C4",
   "categories": [
-    "PALS"
+    "CATS"
   ],
-  "hot": true,
+  "hot": false,
+  "order": 33,
   "model": "model.glb",
   "height": 1.0,
   "yaw": 0,
@@ -14,29 +15,24 @@
   "run": "Run",
   "moves": [
     {
-      "label": "Dance",
-      "clip": "Dance",
-      "sound": "dance"
+      "label": "Backflip",
+      "clip": "Backflip"
     },
     {
-      "label": "Backflip",
-      "clip": "Backflip",
-      "sound": "flip"
+      "label": "Dance",
+      "clip": "Dance"
     },
     {
       "label": "Wave",
-      "clip": "Wave",
-      "sound": "wave"
+      "clip": "Wave"
     },
     {
       "label": "Jump",
-      "clip": "Jump",
-      "sound": "jump"
+      "clip": "Jump"
     },
     {
       "label": "Spin",
-      "clip": "Spin",
-      "sound": "spin"
+      "clip": "Spin"
     }
   ]
 }

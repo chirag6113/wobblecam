@@ -1,0 +1,47 @@
+{
+  "id": "fuzzle",
+  "name": "Fuzzle",
+  "color": "#B7F0D8",
+  "categories": [
+    "VIRAL",
+    "MONSTERS"
+  ],
+  "hot": false,
+  "order": 14,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Clap",
+      "clip": "Clap"
+    },
+    {
+      "label": "Headbang",
+      "clip": "Headbang"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

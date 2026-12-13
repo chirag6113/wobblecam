@@ -10,14 +10,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Everything slow about a model, done away from the drawing thread. */
-class LoadedGlb(val pack: CharacterPackage, val glb: Glb, val pictures: List<Bitmap?>, val fit: FloatArray) {
+class LoadedGlb(val pack: CharacterPackage, val glb: Glb, val pictures: List<Bitmap?>, val fit: FloatArray, /** Height on screen, after fitting. */ val tall: Float) {
     companion object {
         fun load(pack: CharacterPackage): LoadedGlb {
             val glb = Glb.parse(pack.readModel())
             val used = glb.meshes.flatten().map { it.material.image }.toSet()
             val pictures = glb.images.mapIndexed { i, b -> if (i in used) decode(b) else null }
             val pose = GlbPose(glb).apply { update(pack.clip(glb, pack.idle), 0f) }
-            return LoadedGlb(pack, glb, pictures, fit(glb.bounds(pose), pack.height, pack.yaw))
+            val b = glb.bounds(pose); val fit = fit(b, pack.height, pack.yaw)
+            return LoadedGlb(pack, glb, pictures, fit, (b[4] - b[1]) * fit[5])
         }
 
         /** Scales the model to [height], centres it and puts its lowest point on the floor. */
@@ -73,10 +74,10 @@ class GlbProgram {
             if (!gl_FrontFacing) n = -n;
             vec3 l = normalize(vec3(0.45, 0.85, 0.5));
             float wrap = clamp(dot(n, l) * 0.6 + 0.4, 0.0, 1.0);
-            vec3 ambient = mix(vec3(0.42, 0.38, 0.46), vec3(0.62, 0.66, 0.72), n.y * 0.5 + 0.5);
+            vec3 ambient = mix(vec3(0.55, 0.51, 0.57), vec3(0.67, 0.69, 0.73), n.y * 0.5 + 0.5);
             float spec = pow(max(dot(n, normalize(l + e)), 0.0), 42.0) * uGloss;
             float rim = pow(1.0 - max(dot(n, e), 0.0), 3.0) * 0.18;
-            color = vec4(c.rgb * (ambient + wrap * 0.62 + rim) + spec, uBlend ? c.a : 1.0);
+            color = vec4(c.rgb * (ambient + wrap * 0.52 + rim) + spec, uBlend ? c.a : 1.0);
         }
         """.trimIndent(),
     )

@@ -1,0 +1,47 @@
+{
+  "id": "kai",
+  "name": "Kai",
+  "color": "#FF8A5C",
+  "categories": [
+    "VIRAL",
+    "ANIME"
+  ],
+  "hot": true,
+  "order": 8,
+  "model": "model.glb",
+  "height": 1.0,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Aura",
+      "clip": "Aura"
+    },
+    {
+      "label": "Flex",
+      "clip": "Flex"
+    },
+    {
+      "label": "Shuffle",
+      "clip": "Shuffle"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}

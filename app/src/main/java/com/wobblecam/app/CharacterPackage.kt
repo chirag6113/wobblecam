@@ -7,6 +7,7 @@ import com.wobblecam.app.gl.Anim
 import com.wobblecam.app.gl.Glb
 import com.wobblecam.app.gl.GlbClip
 import com.wobblecam.app.gl.GlbException
+import com.wobblecam.app.record.Memes
 import com.wobblecam.app.record.Sounds
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,8 +15,8 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-/** A button under the camera. [anim] drives the built-in characters, [clip] names an animation inside a GLB. */
-data class Move(val label: String, val anim: Anim = Anim.IDLE, val clip: String? = null, val sound: String? = null)
+/** A button under the camera. [clip] names an animation inside the GLB. */
+data class Move(val label: String, val clip: String, val sound: String? = null)
 
 /** A 3D character made of a folder: character.json, a GLB model and optional WAV sounds. See docs/CHARACTERS.md. */
 class CharacterPackage(
@@ -23,15 +24,17 @@ class CharacterPackage(
     val model: String, val height: Float, val yaw: Float,
     val idle: String?, val walk: String?, val run: String?, val moves: List<Move>,
     /** Where an imported package lives, or null when it ships inside the app. */
-    val folder: File?, private val open: (String) -> InputStream,
+    val folder: File?, private val open: (String) -> InputStream, val order: Int = 99,
 ) {
+    /** The ready-made card picture, if the package has one. */
+    fun picture(): ByteArray? = runCatching { open("thumb.webp").use { it.readBytes() } }.getOrNull()
     fun readModel() = open(model).use { it.readBytes() }
     fun clip(glb: Glb, name: String?): GlbClip? = if (name == null) null else glb.clips.find { it.name == name }
 
     fun sound(move: Move): ShortArray? {
         val s = move.sound ?: return null
         if (s.endsWith(".wav", true)) return runCatching { open(s).use { Sounds.wav(it.readBytes()) } }.getOrNull()
-        return Anim.entries.find { it.name.equals(s, true) }?.let(Sounds::forMove)
+        return Anim.entries.find { it.name.equals(s, true) }?.let(Sounds::forMove) ?: Memes.find(s)?.pcm
     }
 
     fun toFilter() = Filter(id, name, categories, color, Effect.Character(id, moves, this), hot)
@@ -47,8 +50,8 @@ class CharacterPackage(
                 if (folder != null) categories + Category.MINE else categories.ifEmpty { setOf(Category.PALS) }, json.optBoolean("hot"),
                 json.optString("model", "model.glb"), json.optDouble("height", 1.0).toFloat().coerceIn(.2f, 2f), json.optDouble("yaw", 0.0).toFloat(),
                 text("idle"), text("walk"), text("run"),
-                (0 until moves.length()).map { i -> moves.getJSONObject(i).let { Move(it.getString("label"), clip = it.getString("clip"), sound = it.optString("sound").ifBlank { null }) } },
-                folder, open,
+                (0 until moves.length()).map { i -> moves.getJSONObject(i).let { Move(it.getString("label"), it.getString("clip"), sound = it.optString("sound").ifBlank { null }) } },
+                folder, open, json.optInt("order", 99),
             )
         }
 
@@ -73,7 +76,7 @@ object Catalog {
     private const val MAX_BYTES = 60L * 1024 * 1024
     val added = mutableStateListOf<Filter>()
     private var loaded = false
-    /** HOT ones first. */
+    /** Characters in the order set by tools/cast2.py, then the face effects. */
     private var builtIn = FILTERS
     val all get() = builtIn + added
 
@@ -82,9 +85,9 @@ object Catalog {
         loaded = true
         val assets = context.assets
         val shipped = assets.list("characters").orEmpty().mapNotNull { dir ->
-            runCatching { CharacterPackage.read(JSONObject(assets.open("characters/$dir/character.json").bufferedReader().use { it.readText() }), null) { assets.open("characters/$dir/$it") }.toFilter() }.getOrNull()
-        }
-        builtIn = (shipped + FILTERS).sortedByDescending { it.hot }
+            runCatching { CharacterPackage.read(JSONObject(assets.open("characters/$dir/character.json").bufferedReader().use { it.readText() }), null) { assets.open("characters/$dir/$it") } }.getOrNull()
+        }.sortedBy { it.order }.map { it.toFilter() }
+        builtIn = shipped + FILTERS
         root(context).listFiles()?.sortedByDescending { it.lastModified() }?.forEach { d -> runCatching { readFolder(d) }.onSuccess { added += it } }
     }
 

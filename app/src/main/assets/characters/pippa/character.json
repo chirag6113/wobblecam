@@ -6,6 +6,7 @@
     "PALS"
   ],
   "hot": false,
+  "order": 32,
   "model": "model.glb",
   "height": 1.0,
   "yaw": 0,
@@ -14,29 +15,32 @@
   "run": "Run",
   "moves": [
     {
-      "label": "Dance",
-      "clip": "Dance",
-      "sound": "dance"
+      "label": "Hop",
+      "clip": "Hop"
     },
     {
-      "label": "Hop",
-      "clip": "Hop",
-      "sound": "jump"
+      "label": "Wiggle",
+      "clip": "Wiggle"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
     },
     {
       "label": "Wave",
-      "clip": "Wave",
-      "sound": "wave"
+      "clip": "Wave"
     },
     {
       "label": "Jump",
-      "clip": "Jump",
-      "sound": "jump"
+      "clip": "Jump"
     },
     {
       "label": "Spin",
-      "clip": "Spin",
-      "sound": "spin"
+      "clip": "Spin"
     }
   ]
 }
