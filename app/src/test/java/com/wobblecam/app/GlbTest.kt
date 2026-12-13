@@ -54,7 +54,7 @@ class GlbTest {
     /** The same checks for every character that ships with the app. */
     @Test fun everyShippedCharacterWorks() {
         val folders = File("src/main/assets/characters").listFiles()!!.filter { it.isDirectory }
-        assertTrue("${folders.size}", folders.size >= 44)
+        assertTrue("${folders.size}", folders.size >= 45)
         val shelves = HashSet<Category>()
         for (dir in folders) {
             val p = CharacterPackage.read(JSONObject(File(dir, "character.json").readText()), null) { File(dir, it).inputStream() }

@@ -140,7 +140,7 @@ def jingle():
     for s, x in (("L", 1), ("R", -1)):
         horn += [solid("head", (x * .1, .945, -.02), (.017, .075, .017), "#7A4B2E", rot=(0, 0, -x * 16)), solid("head", (x * .155, .985, -.02), (.014, .05, .014), "#7A4B2E", rot=(0, 0, -x * 62)), solid("head", (x * .105, 1.035, -.02), (.014, .045, .014), "#7A4B2E", rot=(0, 0, x * 12))]
     scarf = [solid("chest", (0, .535, 0), (.145, .038, .135), "#2FA866", .7), solid("chest", (.075, .455, .14), (.036, .08, .016), "#2FA866", .4, rot=(-8, 0, 8)), solid("chest", (.083, .385, .15), (.038, .014, .018), "#FFD34D", .4, rot=(-8, 0, 8))]
-    return dict(name="Jingle", color="#E8505B", hot=True, categories=["PALS", "FESTIVE"], base="#A9683F", paint=paint, solids=horn + scarf + [solid("head", (0, .685, .268), (.045, .04, .04), "#FF2F3F", gloss=True)], eyes=eyes(.094, .76, .155, .05, "#6B4428"), bones=skeleton(.14, (.16, .82)),
+    return dict(name="Jingle", color="#E8505B", hot=True, categories=["PALS", "FESTIVE"], base="#A9683F", paint=paint, solids=horn + scarf + [solid("head", (0, .685, .268), (.045, .036, .036), "#3B2622", gloss=True), solid("chest", (0, .478, .135), (.034, .034, .03), "#FFC933", gloss=True), solid("chest", (0, .452, .15), (.012, .012, .012), "#6B4A12", gloss=True)], eyes=eyes(.094, .76, .155, .05, "#6B4428"), bones=skeleton(.14, (.16, .82)),
                 shapes=torso((.175, .16, .16), (.14, .145, .13), .045, .05, .07, .14) + [("head", ellipsoid((0, .74, 0), (.195, .175, .18))), ("head", ellipsoid((0, .655, .145), (.12, .085, .11))), ("tail1", ellipsoid((0, .28, -.19), (.035, .05, .035)))] + both("ear", lambda s: capsule((s * .15, .82, 0), (s * .25, .85, .01), .042, .022)),
                 clips={"Backflip": (1.3, 40, flip)}, moves=[("Backflip", "flip")])
 

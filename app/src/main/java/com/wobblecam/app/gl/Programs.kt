@@ -52,9 +52,9 @@ class ShadowProgram {
     private val mvp = FloatArray(16)
 
     /** Works out the matrix once; [draw] can then run for the preview and the encoder. */
-    fun prepare(model: FloatArray, view: FloatArray, proj: FloatArray) {
+    fun prepare(model: FloatArray, view: FloatArray, proj: FloatArray, size: Float = .42f) {
         val vp = FloatArray(16); Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        val m = model.copyOf(); Matrix.translateM(m, 0, 0f, .004f, 0f); Matrix.scaleM(m, 0, .42f, 1f, .42f)
+        val m = model.copyOf(); Matrix.translateM(m, 0, 0f, .004f, 0f); Matrix.scaleM(m, 0, size, 1f, size)
         Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
     }
 

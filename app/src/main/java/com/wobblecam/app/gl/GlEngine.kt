@@ -187,11 +187,13 @@ class GlEngine {
             val view = FloatArray(16); val proj = FloatArray(16); val model = FloatArray(16)
             // Low, long models (cars) are seen from the side and closer.
             val low = source.tall < .6f; val side = if (low) 1.5f else .5f
-            Matrix.setLookAtM(view, 0, side, .8f, if (low) 1.6f else 2.1f, 0f, source.tall * .5f, 0f, 0f, 1f, 0f)
+            // A group is bigger than one character, so step back until it fits.
+            val far = if (low) 1f else maxOf(1f, source.tall / .98f, source.reach / .47f)
+            Matrix.setLookAtM(view, 0, side, .8f, if (low) 1.6f else 2.1f * far, 0f, source.tall * .5f, 0f, 0f, 1f, 0f)
             Matrix.perspectiveM(proj, 0, if (low) 26f else 30f, 1f, .1f, 10f)
             Matrix.setIdentityM(model, 0)
             GlbRenderer(glbProgram, source).run {
-                shadow.prepare(model, view, proj)
+                shadow.prepare(model, view, proj, shadowSize)
                 repeat(6) { animate(pal.moves.find { it.label == "Wave" }?.clip, 0f, .05f, false) }; prepare(model, view, proj)
                 shadow.draw(); draw(); release()
             }
@@ -296,7 +298,7 @@ class GlEngine {
             makeIdle()
             glb?.let { g ->
                 g.animate(clip, walk, dt, restart); restart = false
-                shadow.prepare(model, view, proj)
+                shadow.prepare(model, view, proj, g.shadowSize)
                 g.prepare(model, view, proj)
             }
         }

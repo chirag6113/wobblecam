@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Everything slow about a model, done away from the drawing thread. */
-class LoadedGlb(val pack: CharacterPackage, val glb: Glb, val pictures: List<Bitmap?>, val fit: FloatArray, /** Height on screen, after fitting. */ val tall: Float) {
+class LoadedGlb(val pack: CharacterPackage, val glb: Glb, val pictures: List<Bitmap?>, val fit: FloatArray, /** Height on screen, after fitting. */ val tall: Float, /** How far it reaches from the middle to either side, after fitting. */ val reach: Float) {
     companion object {
         fun load(pack: CharacterPackage): LoadedGlb {
             val glb = Glb.parse(pack.readModel())
@@ -18,7 +18,7 @@ class LoadedGlb(val pack: CharacterPackage, val glb: Glb, val pictures: List<Bit
             val pictures = glb.images.mapIndexed { i, b -> if (i in used) decode(b) else null }
             val pose = GlbPose(glb).apply { update(pack.clip(glb, pack.idle), 0f) }
             val b = glb.bounds(pose); val fit = fit(b, pack.height, pack.yaw)
-            return LoadedGlb(pack, glb, pictures, fit, (b[4] - b[1]) * fit[5])
+            return LoadedGlb(pack, glb, pictures, fit, (b[4] - b[1]) * fit[5], (b[3] - b[0]) / 2 * kotlin.math.hypot(fit[0], fit[2]))
         }
 
         /** Scales the model to [height], centres it and puts its lowest point on the floor. */
@@ -90,6 +90,8 @@ class GlbRenderer(private val program: GlbProgram, val source: LoadedGlb) {
     private val glb = source.glb
     private val pack = source.pack
     private val pose = GlbPose(glb)
+    /** Wide groups need a wider shadow than one character. Cars keep the usual one. */
+    val shadowSize = if (source.tall < .6f) .42f else maxOf(.42f, source.reach * 1.2f)
     private class Part(val vao: Int, val buffers: IntArray, val count: Int, val material: GlbMaterial)
     private val meshes = glb.meshes.map { m -> m.map(::upload) }
     private val textures = source.pictures.map { it?.let(::texture) ?: 0 }

@@ -278,7 +278,7 @@ def follow(ps, seconds, loops, reach=1.0):
 
 ONCE = {"Spin", "Backflip", "Jump", "Roll", "Twirl", "Leap", "Boo!", "Fly", "Slip", "Donut", "Drift", "Charge", "Roar", "Swim", "Strike"}
 
-def build(cid, c, target=12500, quality=86):
+def build(cid, c, target=12500, quality=86, folder=ASSETS):
     global SIZE
     SIZE = c.get("size", 1024)
     arms_out(c); layers = c["layers"]; joints = jointed(c); up = c.get("legs", .06) if "legL" in c["bones"] else 0
@@ -339,7 +339,7 @@ def build(cid, c, target=12500, quality=86):
            "images": [{"bufferView": images[0], "mimeType": "image/jpeg"}, {"bufferView": images[1], "mimeType": "image/png"}], "textures": [{"source": 0}, {"source": 1}],
            "materials": [mat("Painted", .9, baseColorTexture={"index": 0}), mat("Eyes", .15, baseColorTexture={"index": 1}), mat("Shiny", .3), mat("Lacquer", .2, baseColorTexture={"index": 0}), mat("Plain", .9)],
            "accessors": g.acc, "bufferViews": g.views, "buffers": [{"byteLength": len(g.bin)}]}
-    js = json.dumps(doc, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); out = ASSETS / cid; out.mkdir(parents=True, exist_ok=True)
+    js = json.dumps(doc, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); out = Path(folder) / cid; out.mkdir(parents=True, exist_ok=True)
     (out / "model.glb").write_bytes(struct.pack("<4sIIII", b"glTF", 2, 28 + len(js) + len(g.bin), len(js), 0x4E4F534A) + js + struct.pack("<II", len(g.bin), 0x004E4942) + g.bin)
     rest = [] if "all_clips" in c else ["Dance", "Wave", "Jump", "Spin"]
     moves = [{"label": l, "clip": l} for l in [m for m, _ in c["moves"]] + [l for l in rest if l not in dict(c["moves"])]]

@@ -1,0 +1,51 @@
+{
+  "id": "party",
+  "name": "Christmas Party",
+  "color": "#1E7F5C",
+  "categories": [
+    "VIRAL",
+    "FESTIVE"
+  ],
+  "hot": true,
+  "order": 6,
+  "model": "model.glb",
+  "height": 1.3,
+  "yaw": 0,
+  "idle": "Idle",
+  "walk": "Walk",
+  "run": "Run",
+  "moves": [
+    {
+      "label": "Party",
+      "clip": "Party"
+    },
+    {
+      "label": "Conga",
+      "clip": "Conga"
+    },
+    {
+      "label": "Backflip",
+      "clip": "Backflip"
+    },
+    {
+      "label": "Sway",
+      "clip": "Sway"
+    },
+    {
+      "label": "Dance",
+      "clip": "Dance"
+    },
+    {
+      "label": "Wave",
+      "clip": "Wave"
+    },
+    {
+      "label": "Jump",
+      "clip": "Jump"
+    },
+    {
+      "label": "Spin",
+      "clip": "Spin"
+    }
+  ]
+}
