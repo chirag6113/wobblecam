@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wobblecam.app.*
 import com.wobblecam.app.gl.GlEngine
+import com.wobblecam.app.gl.Placement
 import com.wobblecam.app.record.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -151,7 +152,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
             val loop = track?.let { withContext(Dispatchers.Default) { Music.pcm(it) } }
             val useMic = mic && context.allowed(Manifest.permission.RECORD_AUDIO)
             runCatching {
-                withContext(Dispatchers.IO) { Recorder(store.tempFile(), 720, 1280, useMic, loop).also { it.start(); engine.startEncoding(it.surface, 720, 1280) } }
+                withContext(Dispatchers.IO) { Recorder(store.tempFile(), 720, 1280, engine.turn, useMic, loop).also { it.start(); engine.startEncoding(it.surface, 720, 1280) } }
             }.onSuccess { recorder = it; startedAt = System.currentTimeMillis(); if (loop != null) player.play(loop) }
                 .onFailure { notice = "This phone couldn't start recording. Close other camera apps and try again." }
         }
@@ -200,7 +201,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
         // The preview is exactly what gets recorded: 9:16, nothing cropped later.
         EngineView(engine, Modifier.align(Alignment.TopCenter).fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(24.dp)).pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoom, _ -> size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += pan.x * .4f }
+            detectTransformGestures { _, pan, zoom, _ -> val (ux, uy) = Placement.upOnScreen(engine.turn); size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += (pan.x * uy + pan.y * ux) * .4f }
         })
 
         // Top: leave, music, and while filming just the clock.

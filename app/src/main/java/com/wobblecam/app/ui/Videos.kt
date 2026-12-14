@@ -41,16 +41,18 @@ import java.io.File
     var playing by remember { mutableStateOf(true) }
     var at by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
+    // Filmed with the phone on its side, the video is wide.
+    var shape by remember { mutableFloatStateOf(9f / 16f) }
     LaunchedEffect(view) {
         while (true) {
             view?.let { if (!dragging && it.duration > 0) at = it.currentPosition / it.duration.toFloat() }
             delay(100)
         }
     }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f, false).aspectRatio(9f / 16f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(24.dp)).background(Color.Black)) {
+    Column(modifier, if (shape > 1f) Arrangement.Center else Arrangement.Top, Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f, false).padding(horizontal = if (shape > 1f) 16.dp else 0.dp).aspectRatio(shape, matchHeightConstraintsFirst = shape < 1f).clip(RoundedCornerShape(24.dp)).background(Color.Black)) {
             AndroidView(
-                { ctx -> VideoView(ctx).apply { setOnPreparedListener { p -> p.isLooping = true; start() }; setVideoPath(file.path); view = this } },
+                { ctx -> VideoView(ctx).apply { setOnPreparedListener { p -> p.isLooping = true; if (p.videoWidth > 0 && p.videoHeight > 0) shape = p.videoWidth.toFloat() / p.videoHeight; start() }; setVideoPath(file.path); view = this } },
                 Modifier.fillMaxSize(), onRelease = { it.stopPlayback() },
             )
         }

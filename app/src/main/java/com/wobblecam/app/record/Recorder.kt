@@ -15,8 +15,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Encodes whatever is drawn on [surface], plus mic and/or music, into an MP4. Use once. */
-class Recorder(private val file: File, w: Int, h: Int, private val mic: Boolean, private val music: ShortArray?) {
+/** Encodes whatever is drawn on [surface], plus mic and/or music, into an MP4 that players turn by [turn] degrees. Use once. */
+class Recorder(private val file: File, w: Int, h: Int, turn: Int, private val mic: Boolean, private val music: ShortArray?) {
     private val video: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private val audio: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -36,6 +36,7 @@ class Recorder(private val file: File, w: Int, h: Int, private val mic: Boolean,
     fun addSound(pcm: ShortArray) { sounds += Playing(pcm) }
 
     init {
+        muxer.setOrientationHint(turn)
         video.configure(
             MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)

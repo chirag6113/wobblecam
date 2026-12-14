@@ -70,6 +70,8 @@ class GlEngine {
     /** Device rotation in OpenGL layout, or null when the phone has no usable motion sensor. */
     @Volatile var rotation: FloatArray? = null
     @Volatile var face: FacePoints? = null
+    /** How the phone is held: clockwise degrees that make the picture upright. 0, 90, 180 or 270. */
+    @Volatile var turn = 0; private set
     @Volatile var stageColor: Long? = null
     /** True fills the stage with the character, for a short wide view like the one on the home screen. */
     @Volatile var stageClose = false
@@ -77,11 +79,13 @@ class GlEngine {
     private var capture: ((Bitmap) -> Unit)? = null
     private var posX = 0f
     private var posZ = -2.2f
+    private var lift = 0f
     private var yaw = 0f
     private var placed = false
     private var flat = false
     private var tracking = false
     private var settleUntil = 0L
+    private var heldTurn = 0
     private var trackingSince = 0L
     private var inView = true
     /** Called on the drawing thread when the character leaves or returns to the picture. */
@@ -132,7 +136,7 @@ class GlEngine {
         }
     }
 
-    /** Hands over the next frame as a 1080x1920 picture, on the engine thread. */
+    /** Hands over the next frame on the engine thread, 1080x1920 or, with the phone on its side, 1920x1080. */
     fun takePhoto(done: (Bitmap) -> Unit) = post { capture = done }
 
     fun resetPosition() = post { placed = false; extraYaw = 0f }
@@ -283,14 +287,16 @@ class GlEngine {
         val dt = ((now - lastFrame) / 1e9f).coerceIn(0f, .1f)
         lastFrame = now
         val stage = stageColor
+        // The last row of the sensor matrix is the way up in the room, along the phone's own right and top edges.
+        turn = rotation?.takeIf { stage == null }?.let { Placement.turn(it[8], it[9], turn) } ?: 0
 
         val warp = if (stage == null) updateFace(dt) else null
         if (glb != null) {
             val aspect = targets[0].w.toFloat() / targets[0].h
             updateCamera(aspect, stage != null)
-            val walk = updateMotion(dt, stage != null)
+            val walk = updateMotion(dt, aspect, stage != null)
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, posX, 0f, posZ)
+            Matrix.translateM(model, 0, posX, lift, posZ)
             Matrix.rotateM(model, 0, yaw + extraYaw, 0f, 1f, 0f)
             val s = if (stage != null) 1f else .85f * scale
             Matrix.scaleM(model, 0, s, s, s)
@@ -309,7 +315,7 @@ class GlEngine {
             if (t.isEncoder) EGLExt.eglPresentationTimeANDROID(display, t.surface, now)
             EGL14.eglSwapBuffers(display, t.surface)
         }
-        capture?.let { done -> capture = null; offscreen(1080, 1920) { render(1080, 1920, stage, warp) }?.let(done) }
+        capture?.let { done -> capture = null; offscreen(1080, 1920, turn) { render(1080, 1920, stage, warp) }?.let(done) }
     }
 
     private fun render(w: Int, h: Int, stage: Long?, warp: WarpUniforms?) {
@@ -321,7 +327,7 @@ class GlEngine {
         glb?.let { shadow.draw(); it.draw() }
     }
 
-    private fun offscreen(w: Int, h: Int, draw: () -> Unit): Bitmap? {
+    private fun offscreen(w: Int, h: Int, angle: Int = 0, draw: () -> Unit): Bitmap? {
         val s = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0)
         if (s == null || s == EGL14.EGL_NO_SURFACE) return null
         EGL14.eglMakeCurrent(display, s, s, context)
@@ -331,7 +337,7 @@ class GlEngine {
         makeIdle()
         EGL14.eglDestroySurface(display, s)
         val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(buf) }
-        return Bitmap.createBitmap(raw, 0, 0, w, h, android.graphics.Matrix().apply { postScale(1f, -1f) }, true)
+        return Bitmap.createBitmap(raw, 0, 0, w, h, android.graphics.Matrix().apply { postScale(1f, -1f); postRotate(angle.toFloat()) }, true)
     }
 
     private fun updateCamera(aspect: Float, stage: Boolean) {
@@ -346,11 +352,20 @@ class GlEngine {
         // behind or beside the camera, so keep it in front until half a second after tracking starts.
         val nowTracking = r != null && !frontCamera && !flat && !stage
         if (nowTracking != tracking) { tracking = nowTracking; settleUntil = lastFrame + 500_000_000L; trackingSince = lastFrame; placed = false }
+        // Turned in the hand: stand it in the new picture once the phone comes to rest. Not mid-video, where it would jump.
+        if (turn != heldTurn) { heldTurn = turn; if (encoder == null || !tracking) settleUntil = lastFrame + 700_000_000L }
         if (lastFrame < settleUntil && hypot(joyX, joyY) < .08f) placed = false
         when {
             stage && stageClose -> Matrix.setLookAtM(view, 0, 0f, .75f, 2.5f, 0f, .46f, 0f, 0f, 1f, 0f)
             stage -> Matrix.setLookAtM(view, 0, 0f, .85f, 2.5f, 0f, .3f, 0f, 0f, 1f, 0f)
-            r == null || frontCamera || flat -> Matrix.setLookAtM(view, 0, 0f, EYE, 0f, 0f, EYE - .75f, -2.2f, 0f, 1f, 0f)
+            r == null || frontCamera || flat -> {
+                // Upright for whoever is looking, also with the phone on its side.
+                val look = FloatArray(16); val roll = FloatArray(16)
+                // A wide picture shows less above and below, so look down less.
+                Matrix.setLookAtM(look, 0, 0f, EYE, 0f, 0f, EYE - if (turn % 180 == 0) .75f else .35f, -2.2f, 0f, 1f, 0f)
+                Matrix.setRotateM(roll, 0, turn.toFloat(), 0f, 0f, 1f)
+                Matrix.multiplyMM(view, 0, roll, 0, look, 0)
+            }
             else -> {
                 // Sensor world is Z-up, ours is Y-up. Then drop by eye height so y = 0 is the floor.
                 Matrix.multiplyMM(view, 0, r, 0, Y_TO_Z_UP, 0)
@@ -362,7 +377,7 @@ class GlEngine {
     /** Motion sensors sometimes jump. Just after opening, a lost character is simply put back; later the screen offers to. */
     private fun checkInView() {
         val p = FloatArray(4); val q = FloatArray(4)
-        Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, .42f * scale, posZ, 1f), 0)
+        Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, lift + .42f * scale, posZ, 1f), 0)
         Matrix.multiplyMV(q, 0, proj, 0, p, 0)
         val now = q[3] > 0f && kotlin.math.abs(q[0]) < q[3] * 1.15f && kotlin.math.abs(q[1]) < q[3] * 1.15f
         if (!now && tracking && lastFrame - trackingSince < 4_000_000_000L && hypot(joyX, joyY) < .08f) { placed = false; return }
@@ -370,25 +385,26 @@ class GlEngine {
     }
 
     /** Puts the character on the floor in front of the phone, then applies the joystick. Returns walk amount. */
-    private fun updateMotion(dt: Float, stage: Boolean): Float {
-        if (stage) { posX = 0f; posZ = 0f; yaw = 0f; return 0f }
-        // Camera axes in world space are the rows of the view rotation.
-        val fx = -view[2]; val fy = -view[6]; val fz = -view[10]
-        var hx = fx; var hz = fz
-        if (hypot(fx, fz) < .25f) { hx = view[1]; hz = view[9] } // looking straight down: use the top of the phone
-        val hl = hypot(hx, hz).coerceAtLeast(1e-4f); hx /= hl; hz /= hl
+    private fun updateMotion(dt: Float, aspect: Float, stage: Boolean): Float {
+        if (stage) { posX = 0f; posZ = 0f; yaw = 0f; lift = 0f; return 0f }
+        val tanHalf = tan(Math.toRadians(FOV / 2.0)).toFloat()
+        val (hx, hz) = Placement.ahead(view, turn)
         if (!placed) {
-            val k = -.42f * tan(Math.toRadians(FOV / 2.0)).toFloat()
-            val dx = fx + view[1] * k; val dy = fy + view[5] * k; val dz = fz + view[9] * k
-            val along = dx * hx + dz * hz
-            val dist = (if (dy < -.05f) EYE / -dy * along else 2.4f).coerceIn(.5f, 2.6f)
-            posX = hx * dist; posZ = hz * dist
+            val spot = Placement.place(view, tanHalf, aspect, EYE, turn)
+            posX = spot.x; posZ = spot.z; lift = spot.lift
             yaw = Math.toDegrees(atan2(-posX, -posZ).toDouble()).toFloat()
             placed = true
+        } else if (lift > 0f) {
+            // Once the floor comes into the picture, step down onto it.
+            val need = Placement.lift(view, tanHalf, aspect, EYE, turn, hypot(posX, posZ))
+            if (need < lift) lift = (lift + (need - lift) * min(1f, dt * 6f)).let { if (it < .005f) 0f else it }
         }
+        // The joystick pushes away from whoever is holding the phone, whichever way up it is.
+        val (ux, uy) = Placement.upOnScreen(turn)
+        val ahead = joyX * ux + joyY * uy; val side = joyX * uy - joyY * ux
         val amount = min(1f, hypot(joyX, joyY))
         if (amount > .08f) {
-            val mx = hx * joyY - hz * joyX; val mz = hz * joyY + hx * joyX
+            val mx = hx * ahead - hz * side; val mz = hz * ahead + hx * side
             val speed = if (amount > RUN_FROM) 2f else .9f
             val nx = posX + mx * speed * dt; val nz = posZ + mz * speed * dt
             if (hypot(nx, nz) in .4f..7f) { posX = nx; posZ = nz }
