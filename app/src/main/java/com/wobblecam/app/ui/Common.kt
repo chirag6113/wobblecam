@@ -5,26 +5,26 @@ import android.view.TextureView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,46 +39,40 @@ import com.wobblecam.app.gl.GlEngine
 import kotlin.math.cos
 import kotlin.math.sin
 
-val Paper = Color(0xFFF6F5FB)
-val Ink = Color(0xFF1F1B33)
-val Mist = Color(0xFF716C86)
-val Violet = Color(0xFF6A47FF)
-val Lilac = Color(0xFFEAE5FF)
-val Sun = Color(0xFFFFC83A)
-val Coral = Color(0xFFF0475A)
-val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-.5).sp)
-
-@Composable fun WobbleTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = lightColorScheme(
-        primary = Violet, onPrimary = Color.White, secondary = Sun, background = Paper, surface = Color.White, surfaceContainerLow = Paper,
-        surfaceContainerHigh = Color.White, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Mist, secondaryContainer = Lilac,
-    ),
-) { CompositionLocalProvider(LocalContentColor provides Ink, content = content) }
-
-@Composable fun BigButton(
-    text: String, modifier: Modifier = Modifier, color: Color = Violet, ink: Color = Color.White,
-    icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit,
-) = Button(onClick, modifier.heightIn(min = 54.dp), enabled, RoundedCornerShape(18.dp), ButtonDefaults.buttonColors(color, ink)) {
-    if (icon != null) { Icon(icon, null); Spacer(Modifier.width(8.dp)) }
-    Text(text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-}
-
-/** Dark glass over the camera, or white on a light page. */
-@Composable fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, light: Boolean = false, onClick: () -> Unit) =
-    Box(modifier.size(46.dp).clip(CircleShape).background(if (light) Color.White else Color(0x73000000)).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
-        Icon(icon, label, tint = if (light) Ink else Color.White)
+/** The main thing to do on a page. */
+@Composable fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Ink, ink: Color = Color.White, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) =
+    Row(modifier.press(CircleShape, if (enabled) color else color.copy(alpha = .5f), enabled, onClick = onClick).heightIn(min = 58.dp).padding(24.dp, 10.dp), Arrangement.Center, Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = ink); Spacer(Modifier.width(10.dp)) }
+        Text(text, style = display(19, ink), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 
-@Composable fun Dots(count: Int, at: Int, modifier: Modifier = Modifier, color: Color = Violet) = Row(modifier, Arrangement.spacedBy(6.dp)) {
-    repeat(count) { Box(Modifier.size(if (it == at) 22.dp else 7.dp, 7.dp).clip(CircleShape).background(color.copy(alpha = if (it == at) 1f else .4f))) }
-}
-
-@Composable fun TopBar(title: String, onBack: () -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", light = true, onClick = onBack)
-        Spacer(Modifier.width(14.dp))
-        Text(title, style = Title)
+/** Every way into the camera looks like its record button. */
+@Composable fun FilmButton(text: String, modifier: Modifier = Modifier, color: Color = Ink, ink: Color = Color.White, onClick: () -> Unit) =
+    Row(modifier.press(CircleShape, color, onClick = onClick).heightIn(min = 60.dp).padding(start = 9.dp, end = 24.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RecordDot(42.dp, ink); Spacer(Modifier.width(13.dp))
+        Text(text, style = display(19, ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+
+@Composable fun RecordDot(size: Dp, ring: Color, modifier: Modifier = Modifier) =
+    Box(modifier.size(size).border(size * .075f, ring, CircleShape).padding(size * .15f).clip(CircleShape).background(Record))
+
+/** A round button: white or grey on a page, dark glass over the camera. */
+@Composable fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, color: Color = Fog, ink: Color = Ink, onClick: () -> Unit) =
+    Box(modifier.press(CircleShape, color, onClick = onClick).size(48.dp), Alignment.Center) { Icon(icon, label, tint = ink) }
+
+/** Title at the top of a page, with a way back unless the tabs take care of that. */
+@Composable fun TopBar(title: String, onBack: (() -> Unit)? = null, modifier: Modifier = Modifier, end: @Composable () -> Unit = {}) =
+    Row(modifier.fillMaxWidth().padding(start = if (onBack == null) 20.dp else 12.dp, end = 14.dp, top = 10.dp, bottom = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) { RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack); Spacer(Modifier.width(14.dp)) }
+        Text(title, Modifier.weight(1f), style = display(30), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        end()
+    }
+
+/** A yes-or-no question. */
+@Composable fun Confirm(title: String, text: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
+    onDismissRequest = onNo, confirmButton = { TextButton(onYes) { Text(yes, color = Danger, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onNo) { Text(no, fontWeight = FontWeight.Bold) } },
+    title = { Text(title, style = display(24)) }, text = { Text(text, color = Mist, fontSize = 16.sp) }, shape = RoundedCornerShape(28.dp), containerColor = Color.White,
+)
 
 @Composable fun FilterArt(filter: Filter, modifier: Modifier = Modifier) {
     when (val e = filter.effect) {
@@ -112,7 +106,7 @@ val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpa
     val nose = if (potato) .13f else .032f * k
     oval(0f, .08f * k + .01f, nose, nose * .85f, if (potato) Color(0xFFFF9E80) else if (martian) Color(0xFF4C9A30) else Color(0xFFF2AE7C))
     if (id == "bigmouth") {
-        oval(0f, .22f, .24f, .155f, Color(0xFF7A1E35)); oval(0f, .3f, .15f, .07f, Coral); oval(0f, .115f, .17f, .035f, Color.White)
+        oval(0f, .22f, .24f, .155f, Color(0xFF7A1E35)); oval(0f, .3f, .15f, .07f, Record); oval(0f, .115f, .17f, .035f, Color.White)
     } else oval(0f, if (potato) .28f else if (k < 1f) .13f else .22f, .085f * k, .035f * k, Color(0xFF7A1E35))
     if (id == "swirl") {
         val path = Path()
@@ -125,24 +119,14 @@ val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpa
     }
 }
 
-/** Rays and a glow behind a character, in the filter's own colour. */
-@Composable fun Burst(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.background(color)) {
-    val c = Offset(size.width / 2, size.height * .5f); val r = size.maxDimension
-    for (i in 0 until 12) {
-        val a = i * Math.PI.toFloat() / 6; val b = a + Math.PI.toFloat() / 12
-        drawPath(Path().apply { moveTo(c.x, c.y); lineTo(c.x + cos(a) * r, c.y + sin(a) * r); lineTo(c.x + cos(b) * r, c.y + sin(b) * r); close() }, Color.White.copy(alpha = .13f))
-    }
-    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), c, size.minDimension * .62f), size.minDimension * .62f, c)
-}
-
-@Composable fun FilterCard(filter: Filter, modifier: Modifier = Modifier, small: Boolean = false, onClick: () -> Unit) =
-    Column(modifier.clip(RoundedCornerShape(if (small) 20.dp else 26.dp)).background(Color.White).clickable(role = Role.Button, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            Burst(Color(filter.color), Modifier.fillMaxSize())
-            FilterArt(filter, Modifier.align(Alignment.Center).fillMaxSize(if (filter.effect is Effect.Face) .8f else 1f))
-            if (filter.hot && !small) Text("HOT", Modifier.padding(10.dp).clip(CircleShape).background(Color.White).padding(10.dp, 4.dp), color = Coral, fontSize = 12.sp, fontWeight = FontWeight.Black)
+/** A character standing on its own colour, with its head sticking out over the top. */
+@Composable fun PopTile(filter: Filter, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(.94f), Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(.8f).press(RoundedCornerShape(24.dp), Color(filter.color), label = "Film with ${filter.name}", onClick = onClick))
+            FilterArt(filter, if (filter.effect is Effect.Face) Modifier.fillMaxSize(.82f).padding(bottom = 6.dp) else Modifier.fillMaxSize())
         }
-        Text(filter.name, Modifier.fillMaxWidth().padding(6.dp, if (small) 9.dp else 13.dp), fontWeight = FontWeight.ExtraBold, fontSize = if (small) 13.sp else 16.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(filter.name, Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 
 /** The GL output. The engine decides what is drawn in it. */

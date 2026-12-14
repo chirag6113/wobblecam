@@ -1,8 +1,9 @@
 <resources>
     <style name="Theme.Wobble" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/brand</item>
-        <item name="android:windowSplashScreenBackground">@color/brand</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/sun</item>
+        <item name="android:windowBackground">@color/sun</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowSplashScreenBackground">@color/sun</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_fg</item>
     </style>
 </resources>

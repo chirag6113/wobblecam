@@ -41,6 +41,7 @@ Not supported: Draco, Meshopt or KTX2 compression, and shape keys (they are igno
 
 - `tools/cast.py`, `tools/cast2.py` – the characters: shapes, paint and moves. `SHELVES` in `cast2.py` sets categories and order.
 - `tools/party.py` – Christmas Party, a group scene: joins five of the characters and their presents into one model. Run it again after changing any of them.
+- `tools/font.py` – the lettering for names and titles. Letters it does not have fall back to the phone's font.
 - `tools/parts.py` – shared shapes, skeleton and dance moves.
 - `tools/studio.py` – builds the mesh, paints the texture, adds knees and elbows, keeps feet on the floor, writes the GLB. Blender (`unwrap_blender.py`) only simplifies and unwraps.
 

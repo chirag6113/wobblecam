@@ -7,21 +7,26 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -62,16 +67,13 @@ private fun openPhoneSettings(activity: Activity) =
     if (!open) return
     val no = { reminders.asked = true; open = false }
     Dialog(no) {
-        Surface(shape = RoundedCornerShape(30.dp), color = Color.White) {
-            Column(Modifier.padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(30.dp)), Alignment.BottomCenter) {
-                    Burst(Sun, Modifier.matchParentSize())
-                    FilterArt(filterById("pengu"), Modifier.size(190.dp))
-                }
-                Text("Want a message a day?", Modifier.padding(20.dp, 20.dp, 20.dp, 6.dp), style = Title, textAlign = TextAlign.Center)
-                Text("Each day a different character sends you one fun idea to film. You can turn it off in Settings.", Modifier.padding(horizontal = 24.dp), color = Mist, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
-                BigButton("Yes, please", Modifier.fillMaxWidth().padding(20.dp, 20.dp, 20.dp, 8.dp), onClick = turnOn)
-                BigButton("Not now", Modifier.fillMaxWidth().padding(horizontal = 20.dp), Color.White, Mist, onClick = no)
+        Surface(Modifier.widthIn(max = 400.dp), RoundedCornerShape(32.dp), Color.White) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                Box(Modifier.fillMaxWidth().height(if (LocalWin.current.short) 130.dp else 200.dp).background(Sun).clipToBounds(), Alignment.TopCenter) { FilterArt(filterById("pengu"), Modifier.requiredSize(270.dp).offset(y = if (LocalWin.current.short) 40.dp else 18.dp)) }
+                Text("Want a message a day?", Modifier.padding(24.dp, 22.dp, 24.dp, 8.dp), style = display(29))
+                Text("Each day a different character sends you one fun idea to film. You can turn it off in Settings.", Modifier.padding(horizontal = 24.dp), color = Mist, fontSize = 16.sp, lineHeight = 23.sp)
+                BigButton("Yes, please", Modifier.fillMaxWidth().padding(20.dp, 22.dp, 20.dp, 4.dp), onClick = turnOn)
+                BigButton("Not now", Modifier.fillMaxWidth().padding(horizontal = 20.dp), Color.White, Ink, onClick = no)
             }
         }
     }
@@ -84,9 +86,16 @@ private fun openPhoneSettings(activity: Activity) =
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { on = reminders.on }
     val turnOn = rememberTurnOn(reminders) { on = it }
     val flip = { if (on) { reminders.turn(false); on = false } else turnOn() }
-    SettingRow(Icons.Rounded.Notifications, "Character messages", "One fun idea a day, in the evening", { Switch(on, { flip() }) }, flip)
-    // The test version can show the next one straight away.
-    if (on && context.packageName.endsWith(".dev")) SettingRow(Icons.Rounded.Science, if (busy) "Drawing…" else "Send one now", "Test version only") {
-        if (!busy) { busy = true; scope.launch { withContext(Dispatchers.Default) { runCatching { reminders.show() } }; busy = false } }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sun).toggleable(on, role = Role.Switch) { flip() }.heightIn(min = 124.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(20.dp, 16.dp, 0.dp, 16.dp)) {
+            Text("Character messages", style = display(22))
+            Text("One fun idea a day, in the evening", Modifier.padding(top = 4.dp, bottom = 10.dp), fontSize = 15.sp, lineHeight = 20.sp)
+            Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Ink, checkedThumbColor = Color.White, uncheckedTrackColor = Color.Transparent, uncheckedBorderColor = Ink, uncheckedThumbColor = Ink))
+        }
+        FilterArt(filterById("pengu"), Modifier.align(Alignment.Bottom).size(124.dp))
     }
+    // The test version can show the next one straight away.
+    if (on && context.packageName.endsWith(".dev")) Group("Test version only") { SettingRow(Icons.Rounded.Science, if (busy) "Drawing…" else "Send one now", "Shows the next message") {
+        if (!busy) { busy = true; scope.launch { withContext(Dispatchers.Default) { runCatching { reminders.show() } }; busy = false } }
+    } }
 }

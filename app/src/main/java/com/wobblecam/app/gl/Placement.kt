@@ -28,21 +28,24 @@ object Placement {
     /** Which way on the portrait screen is up for someone holding the phone at [turn]. */
     fun upOnScreen(turn: Int): Pair<Float, Float> = when (turn) { 90 -> -1f to 0f; 180 -> 0f to -1f; 270 -> 1f to 0f; else -> 0f to 1f }
 
+    /** How far down the picture feet may be, when buttons cover the lowest [covered] part of it. */
+    private fun lowest(covered: Float) = min(.82f, 1 - 2 * covered).coerceAtLeast(.2f)
+
     /** On the floor, 42% of the way down the picture when upright. On its side the picture is less tall, so lower down and, if need be, lifted. */
-    fun place(view: FloatArray, tanHalf: Float, aspect: Float, eye: Float, turn: Int): Spot {
+    fun place(view: FloatArray, tanHalf: Float, aspect: Float, eye: Float, turn: Int, covered: Float = 0f): Spot {
         val (hx, hz) = ahead(view, turn)
         val down = Down(view, tanHalf, aspect)
-        val k = mix(.7f, .42f, down.upright)
+        val k = mix(.7f, min(.42f, lowest(covered) - .08f), down.upright)
         val dy = down.y(k); val along = down.x(k) * hx + down.z(k) * hz
-        val dist = (if (dy < -.05f) eye / -dy * along else 2.4f).coerceIn(.5f, 2.6f)
-        return Spot(hx * dist, hz * dist, lift(view, tanHalf, aspect, eye, turn, dist))
+        val dist = (if (dy < -.05f) eye / -dy * along else 2.4f).coerceIn(.5f, if (covered > 0f && turn == 0) 2.9f else 2.6f)
+        return Spot(hx * dist, hz * dist, lift(view, tanHalf, aspect, eye, turn, dist, covered))
     }
 
     /** How far above the floor something [dist] away has to be for its feet to show. 0 when the floor there is in the picture. */
-    fun lift(view: FloatArray, tanHalf: Float, aspect: Float, eye: Float, turn: Int, dist: Float): Float {
+    fun lift(view: FloatArray, tanHalf: Float, aspect: Float, eye: Float, turn: Int, dist: Float, covered: Float = 0f): Float {
         val (hx, hz) = ahead(view, turn)
         val down = Down(view, tanHalf, aspect)
-        val k = mix(.74f, .82f, down.upright)
+        val k = mix(.74f, if (turn == 0) lowest(covered) else .82f, down.upright)
         val along = down.x(k) * hx + down.z(k) * hz
         return if (along < .05f) 0f else max(0f, eye + down.y(k) / along * dist)
     }

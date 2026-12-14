@@ -67,6 +67,14 @@ class GlEngine {
     @Volatile var scale = 1f
     @Volatile var extraYaw = 0f
     @Volatile var frontCamera = false
+    /** How the screen is turned from the device's own upright position, as a Surface.ROTATION value. */
+    @Volatile var screenTurn = 0
+    /** Whether the camera picture is tall on this screen, the way it is turned now. Some tablets and foldables give a wide one. */
+    @Volatile var tallPicture = true
+    /** Part of the stage's width, on the left, that is behind something. The character stands in the middle of the rest. */
+    @Volatile var stageShift = 0f
+    /** The lowest part of the picture that is behind buttons, 0 to 1. Characters are put above it. */
+    @Volatile var covered = 0f
     /** Device rotation in OpenGL layout, or null when the phone has no usable motion sensor. */
     @Volatile var rotation: FloatArray? = null
     @Volatile var face: FacePoints? = null
@@ -88,6 +96,9 @@ class GlEngine {
     private var heldTurn = 0
     private var trackingSince = 0L
     private var inView = true
+    /** The rug on the stage: how high up the picture it lies and half its width, both as parts of the picture's height. */
+    private var rugY = .2f
+    private var rugHalf = .4f
     /** Called on the drawing thread when the character leaves or returns to the picture. */
     @Volatile var onInView: ((Boolean) -> Unit)? = null
     private val smooth = HashMap<Anchor, FloatArray>()
@@ -322,8 +333,10 @@ class GlEngine {
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (stage != null) background.drawStage(stage.toInt())
-        else if (hasFrame) background.drawCamera(camTexId, camMatrix, camAspect, w.toFloat() / h, warp)
+        if (stage != null) background.drawStage(stage.toInt(), w.toFloat() / h, rugY, rugHalf, .5f + stageShift / 2)
+        else if (hasFrame) {
+            background.drawCamera(camTexId, camMatrix, if (tallPicture) camAspect else 1 / camAspect, w.toFloat() / h, warp, (4 - screenTurn) % 4)
+        }
         glb?.let { shadow.draw(); it.draw() }
     }
 
@@ -342,6 +355,7 @@ class GlEngine {
 
     private fun updateCamera(aspect: Float, stage: Boolean) {
         Matrix.perspectiveM(proj, 0, if (stage && stageClose) 33f else FOV, aspect, .05f, 40f)
+        if (stage && stageShift > 0f) proj[8] -= stageShift
         val r = rotation
         // Lying flat or pointing at the ceiling there is no floor ahead to stand on, so use a fixed view until the phone is held up.
         // How far the camera points up (+1) or down (-1); r[10] is the phone's own "towards you" axis in world space.
@@ -356,8 +370,15 @@ class GlEngine {
         if (turn != heldTurn) { heldTurn = turn; if (encoder == null || !tracking) settleUntil = lastFrame + 700_000_000L }
         if (lastFrame < settleUntil && hypot(joyX, joyY) < .08f) placed = false
         when {
-            stage && stageClose -> Matrix.setLookAtM(view, 0, 0f, .75f, 2.5f, 0f, .46f, 0f, 0f, 1f, 0f)
-            stage -> Matrix.setLookAtM(view, 0, 0f, .85f, 2.5f, 0f, .3f, 0f, 0f, 1f, 0f)
+            stage -> {
+                // A group needs more room than one character, and so does anyone in a narrow picture.
+                val g = glb?.source; val far = if (g == null) 1f else maxOf(if (stageClose) 1.07f else 1f, g.tall / .94f, g.reach / (if (stageClose) .62f else .9f) / (aspect * (1 - stageShift)) * .8f)
+                if (stageClose) Matrix.setLookAtM(view, 0, 0f, .75f * far, 2.5f * far, 0f, .5f * far, 0f, 0f, 1f, 0f)
+                else Matrix.setLookAtM(view, 0, 0f, .95f * far, 2.3f * far, 0f, .34f * far, 0f, 0f, 1f, 0f)
+                val p = FloatArray(4); val q = FloatArray(4)
+                Matrix.multiplyMV(q, 0, view, 0, floatArrayOf(0f, 0f, 0f, 1f), 0); Matrix.multiplyMV(p, 0, proj, 0, q, 0); rugY = p[1] / p[3] * .5f + .5f
+                Matrix.multiplyMV(q, 0, view, 0, floatArrayOf(maxOf(.62f, (g?.reach ?: 0f) * 1.2f), 0f, 0f, 1f), 0); Matrix.multiplyMV(p, 0, proj, 0, q, 0); rugHalf = (p[0] / p[3] - stageShift) * .5f * aspect
+            }
             r == null || frontCamera || flat -> {
                 // Upright for whoever is looking, also with the phone on its side.
                 val look = FloatArray(16); val roll = FloatArray(16)
@@ -390,13 +411,13 @@ class GlEngine {
         val tanHalf = tan(Math.toRadians(FOV / 2.0)).toFloat()
         val (hx, hz) = Placement.ahead(view, turn)
         if (!placed) {
-            val spot = Placement.place(view, tanHalf, aspect, EYE, turn)
+            val spot = Placement.place(view, tanHalf, aspect, EYE, turn, covered)
             posX = spot.x; posZ = spot.z; lift = spot.lift
             yaw = Math.toDegrees(atan2(-posX, -posZ).toDouble()).toFloat()
             placed = true
         } else if (lift > 0f) {
             // Once the floor comes into the picture, step down onto it.
-            val need = Placement.lift(view, tanHalf, aspect, EYE, turn, hypot(posX, posZ))
+            val need = Placement.lift(view, tanHalf, aspect, EYE, turn, hypot(posX, posZ), covered)
             if (need < lift) lift = (lift + (need - lift) * min(1f, dt * 6f)).let { if (it < .005f) 0f else it }
         }
         // The joystick pushes away from whoever is holding the phone, whichever way up it is.

@@ -1,8 +1,9 @@
 <resources>
-    <color name="ink">#2A1E5C</color>
-    <color name="brand">#6A47FF</color>
+    <color name="ink">#20124D</color>
     <color name="sun">#FFC83A</color>
     <style name="Theme.Wobble" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@drawable/launch</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

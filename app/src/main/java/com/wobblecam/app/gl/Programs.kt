@@ -75,7 +75,7 @@ class BackgroundProgram {
         """
         #extension GL_OES_EGL_image_external : require
         precision highp float;
-        uniform samplerExternalOES uTexture; uniform mat4 uTex; uniform vec2 uCrop; uniform float uAspect;
+        uniform samplerExternalOES uTexture; uniform mat4 uTex; uniform vec2 uCrop; uniform mat2 uTurn; uniform float uAspect;
         uniform vec4 uWarp[5]; uniform vec4 uCenter; uniform vec4 uTint;
         varying vec2 vUv;
         void main() {
@@ -96,7 +96,7 @@ class BackgroundProgram {
                     p = uCenter.xy + vec2(d.x * c - d.y * s, d.x * s + d.y * c) / vec2(uAspect, 1.0);
                 }
             }
-            vec2 uv = (clamp(p, 0.0, 1.0) - 0.5) * uCrop + 0.5;
+            vec2 uv = uTurn * ((clamp(p, 0.0, 1.0) - 0.5) * uCrop) + 0.5;
             vec3 c = texture2D(uTexture, (uTex * vec4(uv, 0.0, 1.0)).xy).rgb;
             if (uTint.a > 0.0) {
                 vec2 d = (p - uCenter.xy) * vec2(uAspect * 1.3, 1.0);
@@ -112,23 +112,27 @@ class BackgroundProgram {
         vertex,
         """
         precision mediump float;
-        uniform vec3 uColor; varying vec2 vUv;
+        uniform vec3 uColor; uniform vec4 uRug; varying vec2 vUv;
         void main() {
-            float floorMask = smoothstep(0.32, 0.30, vUv.y);
-            float glow = 1.0 - smoothstep(0.0, 0.75, length((vUv - vec2(0.5, 0.5)) * vec2(0.8, 1.0)));
-            vec2 q = vUv - vec2(0.5, 0.42); float ray = smoothstep(-0.08, 0.08, sin(atan(q.y, q.x) * 12.0));
-            vec3 c = mix(uColor * 0.66, uColor, glow) * (1.0 + 0.10 * ray * smoothstep(0.05, 0.4, length(q)));
-            gl_FragColor = vec4(mix(c, uColor * 0.78, floorMask * 0.7), 1.0);
+            // A plain wall and floor, with a round rug where the feet are. uRug: height of its middle, half its width, aspect, middle.
+            vec2 d = vec2((vUv.x - uRug.w) * uRug.z, (vUv.y - uRug.x) * 3.3) / uRug.y;
+            float r = length(d); float e = 0.012;
+            vec3 c = mix(uColor * 0.9, uColor, smoothstep(0.0, 0.004, vUv.y - uRug.x - uRug.y * 0.42));
+            c = mix(c, mix(uColor, vec3(1.0), 0.42), 1.0 - smoothstep(1.0 - e, 1.0 + e, r));
+            c = mix(c, mix(uColor, vec3(1.0), 0.14), 1.0 - smoothstep(0.84 - e, 0.84 + e, r));
+            gl_FragColor = vec4(c, 1.0);
         }
         """.trimIndent(),
     )
     private val quad = Mesh(floatArrayOf(-1f, -1f, 0f, 0f, 0f, 0f, 1f, -1f, 0f, 0f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 0f, -1f, -1f, 0f, 0f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 0f, -1f, 1f, 0f, 0f, 0f, 0f))
     private val none = WarpUniforms()
+    /** Quarter turns of the picture, anticlockwise. */
+    private val TURNS = arrayOf(floatArrayOf(1f, 0f, 0f, 1f), floatArrayOf(0f, 1f, -1f, 0f), floatArrayOf(-1f, 0f, 0f, -1f), floatArrayOf(0f, -1f, 1f, 0f))
     private fun c(n: String) = GLES20.glGetUniformLocation(camera, n)
-    private val uTex = c("uTex"); private val uCrop = c("uCrop"); private val uAspect = c("uAspect")
+    private val uTex = c("uTex"); private val uCrop = c("uCrop"); private val uTurn = c("uTurn"); private val uAspect = c("uAspect")
     private val uWarp = c("uWarp"); private val uCenter = c("uCenter"); private val uTint = c("uTint")
 
-    fun drawCamera(texture: Int, matrix: FloatArray, sourceAspect: Float, targetAspect: Float, warp: WarpUniforms?) {
+    fun drawCamera(texture: Int, matrix: FloatArray, sourceAspect: Float, targetAspect: Float, warp: WarpUniforms?, turn: Int = 0) {
         val w = warp ?: none
         GLES20.glUseProgram(camera)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -136,14 +140,16 @@ class BackgroundProgram {
         GLES20.glUniformMatrix4fv(uTex, 1, false, matrix, 0)
         if (targetAspect < sourceAspect) GLES20.glUniform2f(uCrop, targetAspect / sourceAspect, 1f) else GLES20.glUniform2f(uCrop, 1f, sourceAspect / targetAspect)
         GLES20.glUniform1f(uAspect, targetAspect)
+        GLES20.glUniformMatrix2fv(uTurn, 1, false, TURNS[turn], 0)
         GLES20.glUniform4fv(uWarp, 5, w.warps, 0); GLES20.glUniform4fv(uCenter, 1, w.center, 0); GLES20.glUniform4fv(uTint, 1, w.tint, 0)
         quad.draw()
     }
 
-    fun drawStage(color: Int) {
+    fun drawStage(color: Int, aspect: Float, rugY: Float, rugHalf: Float, middle: Float) {
         val c = FloatArray(3); rgb(color, c)
         GLES20.glUseProgram(stage)
         GLES20.glUniform3fv(GLES20.glGetUniformLocation(stage, "uColor"), 1, c, 0)
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(stage, "uRug"), rugY, rugHalf, aspect, middle)
         quad.draw()
     }
 }

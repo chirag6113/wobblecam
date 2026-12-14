@@ -11,6 +11,7 @@ import android.hardware.SensorManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Size
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -23,6 +24,8 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,16 +51,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,14 +97,16 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     val ask = rememberLauncherForActivityResult(RequestPermission()) { camera = it; refused = !it }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { camera = context.allowed(Manifest.permission.CAMERA) }
     if (camera) { Studio(filterId, store, onBack, onRecorded); return }
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        TopBar("", onBack)
-        Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            FilterArt(filterById(filterId), Modifier.size(200.dp))
-            Text("Camera access needed", style = Title, textAlign = TextAlign.Center)
-            Text("${filterById(filterId).name} appears in your camera view, so WobbleCam needs to use the camera.", Modifier.padding(top = 8.dp, bottom = 24.dp), color = Mist, textAlign = TextAlign.Center, lineHeight = 22.sp)
+    val star = filterById(filterId); val color = Color(star.color); val ink = inkOn(color)
+    StatusInk(ink)
+    Column(Modifier.fillMaxSize().background(color).safeDrawingPadding()) {
+        RoundButton(Icons.Rounded.Close, "Back", Modifier.padding(14.dp, 10.dp), color = ink.copy(alpha = .12f), ink = ink, onClick = onBack)
+        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).weight(1f).verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp), Arrangement.Bottom) {
+            FilterArt(star, Modifier.align(Alignment.CenterHorizontally).size(if (LocalWin.current.short) 160.dp else 280.dp))
+            Text("${star.name} needs your camera", style = display(34, ink))
+            Text("That's how the character gets into your room. Nothing is filmed until you press record.", Modifier.padding(top = 10.dp, bottom = 24.dp), color = ink, fontSize = 17.sp, lineHeight = 24.sp)
             BigButton("Allow camera", Modifier.fillMaxWidth()) { ask.launch(Manifest.permission.CAMERA) }
-            if (refused) TextButton({ context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }) { Text("Open phone settings") }
+            if (refused) BigButton("Open phone settings", Modifier.padding(top = 10.dp).fillMaxWidth(), Color.White, Ink) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
         }
     }
 }
@@ -138,8 +151,12 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     LaunchedEffect(front) { engine.frontCamera = front; engine.resetPosition(); torch = false }
     LaunchedEffect(notice) { if (notice != null) { delay(3500); notice = null } }
     LaunchedEffect(recorder) { seconds = 0; while (recorder != null) { delay(1000); seconds++ } }
+    val view = LocalView.current; val shape = LocalConfiguration.current
+    val turned = remember(shape) { view.display?.rotation ?: Surface.ROTATION_0 }
+    // Phones have the camera lying on its side; on some tablets and foldables it is fitted the other way round.
+    LaunchedEffect(turned, camera) { engine.screenTurn = turned; camera?.let { engine.tallPicture = it.cameraInfo.getSensorRotationDegrees(turned) % 180 != 0 } }
     MotionSensor(engine)
-    CameraFeed(engine, front, isFace, { camera = it; hasTorch = it?.cameraInfo?.hasFlashUnit() == true }) { notice = it }
+    CameraFeed(engine, front, isFace, turned, { camera = it; hasTorch = it?.cameraInfo?.hasFlashUnit() == true }) { notice = it }
     LaunchedEffect(track) {
         val t = track
         if (t == null) player.stop() else { val pcm = withContext(Dispatchers.Default) { Music.pcm(t) }; player.play(pcm) }
@@ -198,132 +215,165 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { mic = it; if (!it) notice = "Microphone is off. You can allow it in phone settings." }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
-        // The preview is exactly what gets recorded: 9:16, nothing cropped later.
-        EngineView(engine, Modifier.align(Alignment.TopCenter).fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(24.dp)).pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoom, _ -> val (ux, uy) = Placement.upOnScreen(engine.turn); size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += (pan.x * uy + pan.y * ux) * .4f }
-        })
+    val tint = Color(filter.color); val idle = !recording && count == 0
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), Alignment.Center) {
+        // The preview is exactly what gets recorded: 9:16, nothing cropped later. On tablets, foldables and in split
+        // screen the camera keeps the shape of a phone, in the middle.
+        val seen = minOf(maxWidth, maxHeight * 9f / 16f); val low = maxHeight < 600.dp
+        val below = maxHeight - seen * 16f / 9f; val tallness = seen * 16f / 9f; val density = LocalDensity.current
+        Box(Modifier.width(maxOf(seen, minOf(maxWidth, 340.dp))).fillMaxHeight()) {
+            EngineView(engine, Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp)).pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ -> val (ux, uy) = Placement.upOnScreen(engine.turn); size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += (pan.x * uy + pan.y * ux) * .4f }
+            })
 
-        // Top: leave, music, and while filming just the clock.
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (recording) { Spacer(Modifier.weight(1f)); Text("%d:%02d".format(seconds / 60, seconds % 60), Modifier.clip(CircleShape).background(Red).padding(16.dp, 8.dp), color = Color.White, fontWeight = FontWeight.Black); Spacer(Modifier.weight(1f)) }
-            else {
-                RoundButton(Icons.Rounded.Close, "Close camera", onClick = onBack)
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.height(46.dp).widthIn(max = 190.dp).clip(CircleShape).background(if (track != null) Color.White else Glass).clickable(role = Role.Button) { music = true }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val ink = if (track != null) Violet else Color.White
-                    Icon(Icons.Rounded.MusicNote, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(6.dp))
-                    Text(track?.name ?: "Add music", color = ink, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Top: leave, music, turn the camera round. While filming just the clock.
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (recording) Text("%d:%02d".format(seconds / 60, seconds % 60), Modifier.weight(1f).wrapContentWidth().clip(CircleShape).background(Record).padding(18.dp, 9.dp), style = display(19, Color.White))
+                else {
+                    RoundButton(Icons.Rounded.Close, "Close camera", color = Glass, ink = Color.White, onClick = onBack)
+                    Box(Modifier.weight(1f).padding(horizontal = 10.dp), Alignment.Center) {
+                        val on = track != null; val ink = if (on) inkOn(tint) else Color.White
+                        Row(Modifier.press(CircleShape, if (on) tint else Glass) { music = true }.heightIn(min = 48.dp).padding(18.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.MusicNote, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(8.dp))
+                            Text(track?.name ?: "Add music", color = ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    RoundButton(Icons.Rounded.Cameraswitch, "Flip", color = Glass, ink = Color.White) { front = !front }
                 }
-                Spacer(Modifier.weight(1f)); Spacer(Modifier.width(48.dp))
             }
-        }
 
-        // Right: camera settings, each with its name.
-        if (!recording && count == 0) Column(Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 10.dp).clip(RoundedCornerShape(28.dp)).background(Glass).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            RailButton(Icons.Rounded.Cameraswitch, "Flip") { front = !front }
-            RailButton(if (mic) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (mic) "Mic on" else "Mic off", mic) { if (mic) mic = false else if (context.allowed(Manifest.permission.RECORD_AUDIO)) mic = true else askMic.launch(Manifest.permission.RECORD_AUDIO) }
-            RailButton(Icons.Rounded.Timer, if (timer > 0) "$timer sec" else "Timer", timer > 0) { timer = TIMERS[(TIMERS.indexOf(timer) + 1) % TIMERS.size] }
-            if (hasTorch) RailButton(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, "Flash", torch) { torch = !torch; camera?.cameraControl?.enableTorch(torch) }
-            if (!isFace) RailButton(Icons.Rounded.CenterFocusStrong, "Center") { engine.resetPosition() }
-        }
+            // Right: camera settings, each with its name where there is room for it.
+            if (idle) CalmText(1f) {
+                Column(Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 12.dp), Arrangement.spacedBy(if (low) 6.dp else 10.dp), Alignment.CenterHorizontally) {
+                    RailButton(if (mic) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (mic) "Mic on" else "Mic off", !low) { if (mic) mic = false else if (context.allowed(Manifest.permission.RECORD_AUDIO)) mic = true else askMic.launch(Manifest.permission.RECORD_AUDIO) }
+                    RailButton(Icons.Rounded.Timer, if (timer > 0) "$timer sec" else "Timer", !low, timer > 0) { timer = TIMERS[(TIMERS.indexOf(timer) + 1) % TIMERS.size] }
+                    if (hasTorch) RailButton(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, "Flash", !low, torch) { torch = !torch; camera?.cameraControl?.enableTorch(torch) }
+                    if (!isFace) RailButton(Icons.Rounded.CenterFocusStrong, "Center", !low) { engine.resetPosition() }
+                }
+            }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (notice == null && showLost) Text("Bring ${filter.name} back", Modifier.padding(bottom = 10.dp).clip(CircleShape).background(Color.White).clickable(role = Role.Button) { engine.resetPosition() }.padding(20.dp, 12.dp), color = Violet, fontWeight = FontWeight.ExtraBold)
-            else (notice ?: if (hint && !isFace && !recording) "Pinch to resize. Drag to turn." else null)?.let { Text(it, Modifier.padding(24.dp, 10.dp).clip(RoundedCornerShape(16.dp)).background(Glass).padding(16.dp, 10.dp), color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center) }
-            if (!isFace) Joystick(Modifier.align(Alignment.Start).padding(start = 16.dp, bottom = 10.dp)) { x, y -> engine.joyX = x; engine.joyY = y }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (notice == null && showLost) Box(Modifier.padding(bottom = 10.dp).press(CircleShape, Color.White) { engine.resetPosition() }.heightIn(min = 48.dp).padding(22.dp, 10.dp), Alignment.Center) { Text("Bring ${filter.name} back", style = display(17, Ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                else (notice ?: if (hint && !isFace && !recording) "Pinch to resize. Drag to turn." else null)?.let { Text(it, Modifier.padding(24.dp, 10.dp).clip(RoundedCornerShape(18.dp)).background(Glass).padding(18.dp, 10.dp), color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center) }
+                if (!isFace) Joystick(Modifier.align(Alignment.Start).padding(start = 14.dp, bottom = 6.dp), if (low) 76.dp else 100.dp) { x, y -> engine.joyX = x; engine.joyY = y }
 
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .22f to Color(0xCC000000), .5f to Color.Black)).padding(top = 14.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // One row that changes with the tab under it.
-                Box(Modifier.fillMaxWidth().height(74.dp), Alignment.CenterStart) {
-                    when (tray) {
-                        Tray.FILTERS -> {
-                            val list = Catalog.all; val state = rememberLazyListState((list.indexOfFirst { it.id == filterId } - 2).coerceAtLeast(0))
-                            LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(list, key = { it.id }) { f -> val on = f.id == filterId
-                                    Box(Modifier.size(66.dp).border(3.dp, if (on) Color.White else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape).background(Color(f.color)).semantics { contentDescription = f.name }.clickable(role = Role.Button) { if ((f.effect is Effect.Face) != isFace) front = f.effect is Effect.Face; filterId = f.id }) { FilterArt(f, Modifier.fillMaxSize().padding(2.dp)) }
+                Column(Modifier.fillMaxWidth().onSizeChanged { engine.covered = ((with(density) { it.height.toDp() } - below) / tallness).coerceIn(0f, .45f) }.background(Brush.verticalGradient(0f to Color.Transparent, .3f to Color(0xB8000000), .6f to Color.Black)).padding(top = 16.dp, bottom = if (low) 0.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // One row that changes with the tab at the bottom.
+                    Box(Modifier.fillMaxWidth().heightIn(min = 70.dp), Alignment.CenterStart) {
+                        when (tray) {
+                            Tray.FILTERS -> {
+                                val list = Catalog.all; val state = rememberLazyListState((list.indexOfFirst { it.id == filterId } - 2).coerceAtLeast(0))
+                                LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(list, key = { it.id }) { f ->
+                                        val on = f.id == filterId
+                                        Box(Modifier.size(68.dp).border(3.dp, if (on) Color.White else Color.Transparent, CircleShape).padding(6.dp).press(CircleShape, Color(f.color)) { if ((f.effect is Effect.Face) != isFace) front = f.effect is Effect.Face; filterId = f.id }.semantics { contentDescription = f.name; selected = on }) { FilterArt(f, Modifier.fillMaxSize().padding(1.dp)) }
+                                    }
                                 }
                             }
-                        }
-                        Tray.MOVES -> LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items((filter.effect as? Effect.Character)?.moves.orEmpty()) { a -> val on = a == anim
-                                Chip(a.label, on) { engine.play(a); anim = if (on) null else a; if (!on) (filter.effect as Effect.Character).pack.sound(a)?.let(::sound) }
+                            Tray.MOVES -> LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items((filter.effect as? Effect.Character)?.moves.orEmpty()) { a ->
+                                    val on = a == anim
+                                    Chip(a.label, if (on) tint else ChipGlass, if (on) inkOn(tint) else Color.White) { engine.play(a); anim = if (on) null else a; if (!on) (filter.effect as Effect.Character).pack.sound(a)?.let(::sound) }
+                                }
+                            }
+                            Tray.SOUNDS -> LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(Memes.all, key = { it.id }) { m -> Chip(m.label, ChipGlass, Color.White, Icons.AutoMirrored.Rounded.VolumeUp) { scope.launch { sound(withContext(Dispatchers.Default) { m.pcm }) } } }
                             }
                         }
-                        Tray.SOUNDS -> LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(Memes.all, key = { it.id }) { m -> Chip(m.label, false, Icons.AutoMirrored.Rounded.VolumeUp) { scope.launch { sound(withContext(Dispatchers.Default) { m.pcm }) } } }
+                    }
+                    CalmText(1.1f) {
+                        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(20.dp, if (low) 4.dp else 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            val step = SIZES.minBy { kotlin.math.abs(it.second - size) }
+                            SideButton(Icons.Rounded.AspectRatio, "Size ${step.first}", idle && !isFace, "Change size") { size = SIZES[(SIZES.indexOf(step) + 1) % SIZES.size].second }
+                            Shutter(tint, recording, finishing, photoMode, if (recording) "Stop recording" else if (count > 0) "Cancel timer" else if (photoMode) "Take photo" else "Start recording", if (low) 68.dp else 84.dp) { if (recording) stop() else if (count > 0) count = 0 else if (timer > 0) count = timer else go() }
+                            SideButton(if (photoMode) Icons.Rounded.PhotoCamera else Icons.Rounded.Videocam, if (photoMode) "Photo" else "Video", idle, "Switch between photo and video") { photoMode = !photoMode }
+                        }
+                    }
+                    CalmText(1.2f) {
+                        Row(Modifier.padding(bottom = 2.dp), Arrangement.spacedBy(2.dp)) {
+                            for (t in Tray.entries) if (!(t == Tray.MOVES && isFace) && !(t == Tray.FILTERS && recording)) {
+                                val on = t == tray
+                                Box(Modifier.clip(CircleShape).semantics { selected = on }.clickable(role = Role.Tab) { tray = t }.heightIn(min = 44.dp).padding(16.dp, 6.dp), Alignment.Center) { Text(t.label, style = display(17, if (on) Color.White else Color(0xFF9A94AE)), maxLines = 1) }
+                            }
                         }
                     }
                 }
-                Row(Modifier.padding(top = 4.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp)) {
-                    for (t in Tray.entries) if (!(t == Tray.MOVES && isFace) && !(t == Tray.FILTERS && recording)) Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Tab) { tray = t }.padding(16.dp, 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(t.label, color = if (t == tray) Color.White else Color(0xFFA7A3BA), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                        Box(Modifier.padding(top = 4.dp).size(18.dp, 3.dp).clip(CircleShape).background(if (t == tray) Color.White else Color.Transparent))
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    val idle = !recording && count == 0
-                    SideButton(if (photoMode) Icons.Rounded.PhotoCamera else Icons.Rounded.Videocam, if (photoMode) "Photo" else "Video", idle, "Switch between photo and video") { photoMode = !photoMode }
-                    Box(Modifier.size(80.dp).border(4.dp, Color.White, CircleShape).padding(8.dp).clip(CircleShape).semantics { contentDescription = if (recording) "Stop recording" else if (count > 0) "Cancel timer" else if (photoMode) "Take photo" else "Start recording" }.clickable(!finishing, role = Role.Button) { if (recording) stop() else if (count > 0) count = 0 else if (timer > 0) count = timer else go() }, Alignment.Center) {
-                        if (finishing) CircularProgressIndicator(color = Color.White) else Box(Modifier.size(if (recording) 30.dp else 64.dp).clip(RoundedCornerShape(if (recording) 8.dp else 32.dp)).background(if (photoMode) Color.White else Red))
-                    }
-                    val step = SIZES.minBy { kotlin.math.abs(it.second - size) }
-                    SideButton(Icons.Rounded.AspectRatio, "Size ${step.first}", idle && !isFace, "Change size") { size = SIZES[(SIZES.indexOf(step) + 1) % SIZES.size].second }
-                }
             }
+            if (count > 0) Text("$count", Modifier.align(Alignment.Center), style = display(190, Color.White))
         }
     }
 
-    if (count > 0) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("$count", fontSize = 150.sp, fontWeight = FontWeight.Black, color = Color.White) }
     if (flash) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = .6f)))
-    if (music) ModalBottomSheet({ music = false }, containerColor = Paper) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 32.dp), Arrangement.spacedBy(8.dp)) {
-            Text("Add music", style = Title)
-            @Composable fun row(id: String?, name: String, mood: String) { val on = id == trackId; val ink = if (on) Color.White else Ink
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (on) Violet else Color.White).clickable { trackId = id }.padding(16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (id == null) Icons.Rounded.MusicOff else if (on) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = if (on) Color.White else Violet); Spacer(Modifier.width(14.dp)); Text(name, Modifier.weight(1f), color = ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(mood, color = if (on) Color.White else Mist, fontSize = 14.sp)
+    if (music) ModalBottomSheet({ music = false }, containerColor = Color.White, contentColor = Ink, sheetMaxWidth = 560.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 32.dp)) {
+            Text("Add music", style = display(32))
+            @Composable fun row(id: String?, name: String, mood: String) {
+                val on = id == trackId; val ink = if (on) inkOn(tint) else Ink
+                Row(Modifier.padding(vertical = 3.dp).fillMaxWidth().press(RoundedCornerShape(20.dp), if (on) tint else Fog) { trackId = id }.semantics { selected = on }.heightIn(min = 58.dp).padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (id == null) Icons.Rounded.MusicOff else if (on) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = ink); Spacer(Modifier.width(14.dp))
+                    Text(name, Modifier.weight(1f), color = ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.width(10.dp))
+                    Text(mood, color = if (on) ink else Mist, fontSize = 14.sp, maxLines = 1)
                 }
             }
-            BigButton(if (opening) "Opening…" else "Use a song from this phone", Modifier.fillMaxWidth().padding(vertical = 6.dp), Lilac, Violet, Icons.Rounded.LibraryMusic, enabled = !opening) { pickSong.launch(arrayOf("audio/*")) }
+            BigButton(if (opening) "Opening…" else "Use a song from this phone", Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), icon = Icons.Rounded.LibraryMusic, enabled = !opening) { pickSong.launch(arrayOf("audio/*")) }
             row(null, "No music", ""); phoneTrack?.let { row(it.id, it.name, it.mood) }
-            Text("Meme music", Modifier.padding(top = 10.dp), color = Mist, fontWeight = FontWeight.Bold); MEME_TRACKS.forEach { row(it.id, it.name, it.mood) }
-            Text("More beats", Modifier.padding(top = 10.dp), color = Mist, fontWeight = FontWeight.Bold); TRACKS.forEach { row(it.id, it.name, it.mood) }
+            Text("Meme music", Modifier.padding(top = 20.dp, bottom = 6.dp), style = display(20)); MEME_TRACKS.forEach { row(it.id, it.name, it.mood) }
+            Text("More beats", Modifier.padding(top = 20.dp, bottom = 6.dp), style = display(20)); TRACKS.forEach { row(it.id, it.name, it.mood) }
         }
     }
 }
 
 private enum class Tray(val label: String) { FILTERS("Filters"), MOVES("Moves"), SOUNDS("Sounds") }
 private val SIZES = listOf("S" to .65f, "M" to 1f, "L" to 1.5f)
-private val Glass = Color(0x73000000)
-private val Red = Color(0xFFFF3B4E)
+private val Glass = Color(0x80140B30)
+private val ChipGlass = Color(0xFF33294F)
 
-@Composable private fun RailButton(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) =
-    Column(Modifier.width(60.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(25.dp), tint = if (on) Sun else Color.White)
-        Text(label, color = if (on) Sun else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+@Composable private fun RailButton(icon: ImageVector, label: String, named: Boolean, on: Boolean = false, onClick: () -> Unit) =
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.press(CircleShape, if (on) Sun else Glass, onClick = onClick).size(48.dp), Alignment.Center) { Icon(icon, label, Modifier.size(24.dp), tint = if (on) Ink else Color.White) }
+        if (named) Text(label, Modifier.padding(top = 3.dp).clearAndSetSemantics { }, style = LocalTextStyle.current.copy(shadow = Shadow(Color(0xB3000000), blurRadius = 8f)), color = Color.White, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
+
+/** The record button. Its ring has the colour of whoever is being filmed. */
+@Composable private fun Shutter(tint: Color, recording: Boolean, finishing: Boolean, photo: Boolean, label: String, size: Dp, onClick: () -> Unit) {
+    val k by animateFloatAsState(if (recording) 1f else 0f, spring(.6f, 500f), label = "shutter")
+    Box(Modifier.press(CircleShape, Color.Transparent, !finishing, onClick = onClick).semantics { contentDescription = label }.size(size).border(size * .07f, tint, CircleShape), Alignment.Center) {
+        if (finishing) CircularProgressIndicator(color = Color.White)
+        else Box(Modifier.size(size * (.74f - .36f * k.coerceIn(0f, 1.1f))).clip(RoundedCornerShape(percent = (50 - 28 * k).toInt().coerceIn(10, 50))).background(if (photo) Color.White else Record))
+    }
+}
 
 /** The buttons either side of the shutter. They keep their place, unseen, while filming. */
 @Composable private fun SideButton(icon: ImageVector, label: String, shown: Boolean, action: String, onClick: () -> Unit) =
-    Column(Modifier.width(72.dp).graphicsLayer { alpha = if (shown) 1f else 0f }.clip(RoundedCornerShape(16.dp)).clickable(shown, action, Role.Button, onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(28.dp), tint = Color.White); Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    Column(Modifier.width(76.dp).graphicsLayer { alpha = if (shown) 1f else 0f }.clip(RoundedCornerShape(20.dp)).clickable(shown, action, Role.Button, onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, Modifier.size(28.dp), tint = Color.White); Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 
-@Composable private fun Chip(text: String, on: Boolean, icon: ImageVector? = null, onClick: () -> Unit) =
-    Row(Modifier.clip(CircleShape).background(if (on) Color.White else Color(0xFF2C2A36)).clickable(role = Role.Button, onClick = onClick).padding(18.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        val ink = if (on) Violet else Color.White
-        if (icon != null) { Icon(icon, null, Modifier.size(18.dp), tint = Sun); Spacer(Modifier.width(6.dp)) }
-        Text(text, color = ink, fontWeight = FontWeight.ExtraBold)
+@Composable private fun Chip(text: String, color: Color, ink: Color, icon: ImageVector? = null, onClick: () -> Unit) =
+    Row(Modifier.press(CircleShape, color, onClick = onClick).heightIn(min = 52.dp).padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, Modifier.size(20.dp), tint = Sun); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = display(17, ink), maxLines = 1)
     }
 
 /** Feeds phone rotation to the engine so the character stays put in the room while the camera turns. */
 @Composable private fun MotionSensor(engine: GlEngine) {
-    val context = LocalContext.current
+    val context = LocalContext.current; val screen = LocalView.current
     DisposableEffect(engine) {
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val sensor = manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) { val m = FloatArray(16); SensorManager.getRotationMatrixFromVector(m, e.values); engine.rotation = m }
+            override fun onSensorChanged(e: SensorEvent) {
+                val raw = FloatArray(16); SensorManager.getRotationMatrixFromVector(raw, e.values)
+                // Sensors think in the device's own upright position. A turned screen differs from that.
+                val m = FloatArray(16)
+                when (screen.display?.rotation ?: Surface.ROTATION_0) {
+                    Surface.ROTATION_0 -> raw.copyInto(m)
+                    Surface.ROTATION_90 -> SensorManager.remapCoordinateSystem(raw, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, m)
+                    Surface.ROTATION_180 -> SensorManager.remapCoordinateSystem(raw, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, m)
+                    else -> SensorManager.remapCoordinateSystem(raw, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, m)
+                }
+                engine.rotation = m
+            }
             override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
         }
         if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
@@ -331,11 +381,11 @@ private val Red = Color(0xFFFF3B4E)
     }
 }
 
-@Composable private fun CameraFeed(engine: GlEngine, front: Boolean, faces: Boolean, onCamera: (Camera?) -> Unit, onError: (String) -> Unit) {
+@Composable private fun CameraFeed(engine: GlEngine, front: Boolean, faces: Boolean, turned: Int, onCamera: (Camera?) -> Unit, onError: (String) -> Unit) {
     val context = LocalContext.current; val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    LaunchedEffect(front, faces) {
+    LaunchedEffect(front, faces, turned) {
         val provider = ProcessCameraProvider.awaitInstance(context)
         fun selector(w: Int, h: Int) = ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
             .setResolutionStrategy(ResolutionStrategy(Size(w, h), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
@@ -356,15 +406,15 @@ private val Red = Color(0xFFFF3B4E)
     }
 }
 
-@Composable private fun Joystick(modifier: Modifier, onMove: (Float, Float) -> Unit) {
+@Composable private fun Joystick(modifier: Modifier, width: Dp, onMove: (Float, Float) -> Unit) {
     var knob by remember { mutableStateOf(Offset.Zero) }
     DisposableEffect(Unit) { onDispose { onMove(0f, 0f) } }
-    Box(modifier.size(100.dp).clip(CircleShape).background(Glass).border(2.dp, Color(0x59FFFFFF), CircleShape).pointerInput(Unit) {
+    Box(modifier.size(width).clip(CircleShape).background(Glass).border(2.dp, Color(0x59FFFFFF), CircleShape).pointerInput(Unit) {
         val r = this.size.width / 2f * .62f
         fun end() { knob = Offset.Zero; onMove(0f, 0f) }
         fun at(p: Offset) { val d = p - Offset(this.size.width / 2f, this.size.height / 2f); val l = d.getDistance(); knob = if (l > r) d * (r / l) else d; onMove(knob.x / r, -knob.y / r) }
         detectDragGestures({ at(it) }, ::end, ::end) { c, _ -> c.consume(); at(c.position) }
     }, Alignment.Center) {
-        Box(Modifier.offset { IntOffset(knob.x.toInt(), knob.y.toInt()) }.size(44.dp).clip(CircleShape).background(Color.White), Alignment.Center) { Icon(Icons.Rounded.OpenWith, "Move the character", tint = Violet) }
+        Box(Modifier.offset { IntOffset(knob.x.toInt(), knob.y.toInt()) }.size(width * .46f).clip(CircleShape).background(Color.White), Alignment.Center) { Icon(Icons.Rounded.OpenWith, "Move the character", tint = Ink) }
     }
 }

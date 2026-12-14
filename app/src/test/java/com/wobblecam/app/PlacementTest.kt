@@ -59,6 +59,13 @@ class PlacementTest {
         assertEquals(-1.52f, Placement.place(view(0.0, -25.0, 0.0), tanHalf, aspect, eye, 0).z, .02f)
     }
 
+    @Test fun feetStayAboveTheButtons() {
+        for (covered in listOf(.1f, .2f, .3f, .4f)) for (pitch in -20..20 step 4) {
+            val m = view(0.0, pitch.toDouble(), 40.0); val s = Placement.place(m, tanHalf, aspect, eye, 0, covered)
+            val feet = seen(m, s.x, s.lift, s.z)!!; assertTrue("covered $covered pitch $pitch: $feet", feet.second >= 2 * covered - 1 - 1e-3f)
+        }
+    }
+
     @Test fun turnFollowsTheHandWithoutFlickering() {
         assertEquals(0, Placement.turn(0f, 1f, 0)); assertEquals(270, Placement.turn(1f, 0f, 0)); assertEquals(90, Placement.turn(-1f, 0f, 0)); assertEquals(180, Placement.turn(0f, -1f, 0))
         assertEquals("half way keeps what it had", 0, Placement.turn(.71f, .70f, 0)); assertEquals(270, Placement.turn(.70f, .71f, 270))
