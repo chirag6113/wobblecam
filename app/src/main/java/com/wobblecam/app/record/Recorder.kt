@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Encodes whatever is drawn on [surface], plus mic and/or music, into an MP4 that players turn by [turn] degrees. Use once. */
-class Recorder(private val file: File, w: Int, h: Int, turn: Int, private val mic: Boolean, private val music: ShortArray?) {
+class Recorder private constructor(private val file: File, val width: Int, val height: Int, /** The picture has to be drawn on its side, a quarter turn anticlockwise. */ val lying: Boolean, turn: Int, private val mic: Boolean, private val music: ShortArray?) {
     private val video: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private val audio: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -36,11 +37,13 @@ class Recorder(private val file: File, w: Int, h: Int, turn: Int, private val mi
     fun addSound(pcm: ShortArray) { sounds += Playing(pcm) }
 
     init {
-        muxer.setOrientationHint(turn)
+        muxer.setOrientationHint((turn + if (lying) 90 else 0) % 360)
         video.configure(
-            MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+            MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 7_000_000); setInteger(MediaFormat.KEY_FRAME_RATE, 30); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_BIT_RATE, if (minOf(width, height) >= 1080) 16_000_000 else 8_000_000); setInteger(MediaFormat.KEY_FRAME_RATE, 30); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                // Says which colours these are, so every player shows them the same way.
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709); setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED); setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE,
         )
         surface = video.createInputSurface()
@@ -135,5 +138,22 @@ class Recorder(private val file: File, w: Int, h: Int, turn: Int, private val mi
         } finally { input?.run { runCatching { stop() }; release() } }
     }
 
-    companion object { const val RATE = 44100; private const val CHUNK = 1024 }
+    companion object {
+        const val RATE = 44100; private const val CHUNK = 1024
+
+        private fun can(w: Int, h: Int) = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c ->
+                c.isEncoder && c.isHardwareAccelerated && MediaFormat.MIMETYPE_VIDEO_AVC in c.supportedTypes && c.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities.areSizeAndRateSupported(w, h, 30.0)
+            }
+        }.getOrDefault(false)
+        private val upright by lazy { can(1080, 1920) }
+
+        /** Whether this phone can make 1080p videos at 30 frames a second without its processor doing all the work. Many only can with the long side down. */
+        val sharpPossible by lazy { upright || can(1920, 1080) }
+
+        /** 1080p when [sharp], or 720p if that is what the phone can do. */
+        fun create(file: File, sharp: Boolean, turn: Int, mic: Boolean, music: ShortArray?): Recorder =
+            if (!sharp) Recorder(file, 720, 1280, false, turn, mic, music)
+            else runCatching { if (upright) Recorder(file, 1080, 1920, false, turn, mic, music) else Recorder(file, 1920, 1080, true, turn, mic, music) }.getOrElse { file.delete(); Recorder(file, 720, 1280, false, turn, mic, music) }
+    }
 }

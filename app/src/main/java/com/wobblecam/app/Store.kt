@@ -1,5 +1,6 @@
 package com.wobblecam.app
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import com.wobblecam.app.gl.GlEngine
+import com.wobblecam.app.record.Recorder
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -27,6 +29,12 @@ class Store(private val context: Context) {
         get() = prefs.getBoolean("intro", false)
         set(v) = prefs.edit().putBoolean("intro", v).apply()
 
+    /** 1080p instead of 720p. On unless the phone is too simple for it. */
+    var sharp: Boolean
+        get() = prefs.getBoolean("sharp", sharpPossible)
+        set(v) = prefs.edit().putBoolean("sharp", v).apply()
+    val sharpPossible by lazy { Recorder.sharpPossible && !context.getSystemService(ActivityManager::class.java).isLowRamDevice }
+
     fun tempFile() = File(context.cacheDir, "take.mp4").also { it.delete() }
     fun videos(): List<File> = dir.listFiles { f -> f.extension == "mp4" || f.isPhoto }?.sortedByDescending { it.lastModified() }.orEmpty()
 
@@ -39,7 +47,7 @@ class Store(private val context: Context) {
 
     fun savePhoto(photo: Bitmap): Pair<File, Boolean> {
         val kept = File(dir, "WobbleCam_${System.currentTimeMillis()}.jpg")
-        kept.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        kept.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 95, it) }
         return kept to runCatching { exportToGallery(kept) }.isSuccess
     }
 

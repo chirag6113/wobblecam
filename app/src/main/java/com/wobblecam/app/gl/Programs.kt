@@ -58,21 +58,23 @@ class ShadowProgram {
         Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
     }
 
-    fun draw() {
+    fun draw(lying: Boolean = false) {
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        GLES20.glUseProgram(id); GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        GLES20.glUseProgram(id); GLES20.glUniformMatrix4fv(uMvp, 1, false, if (lying) layDown(mvp) else mvp, 0)
         floor.draw()
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
     }
 }
 
+/** The same view a quarter turn anticlockwise on the screen: x becomes y, y becomes -x. */
+internal fun layDown(m: FloatArray) = m.copyOf().also { for (c in 0..3) { it[c * 4] = -m[c * 4 + 1]; it[c * 4 + 1] = m[c * 4] } }
+
 /** Full-screen backdrop: the camera image with face warps, or a plain coloured stage. */
 class BackgroundProgram {
-    private val vertex = "attribute vec3 aPos; attribute vec3 aNormal; varying vec2 vUv; void main() { vUv = aPos.xy * 0.5 + 0.5; gl_Position = vec4(aPos + aNormal * 0.0, 1.0); }"
-    private val camera = program(
-        vertex,
-        """
+    private val vertex = "attribute vec3 aPos; attribute vec3 aNormal; uniform float uLying; varying vec2 vUv; void main() { vUv = aPos.xy * 0.5 + 0.5; vec3 p = aPos + aNormal * 0.0; gl_Position = vec4(mix(p.xy, vec2(-p.y, p.x), uLying), p.z, 1.0); }"
+    /** The same picture and face effects for the live camera and, as an ordinary texture, for a photo. */
+    private val look = """
         #extension GL_OES_EGL_image_external : require
         precision highp float;
         uniform samplerExternalOES uTexture; uniform mat4 uTex; uniform vec2 uCrop; uniform mat2 uTurn; uniform float uAspect;
@@ -106,8 +108,9 @@ class BackgroundProgram {
             }
             gl_FragColor = vec4(c, 1.0);
         }
-        """.trimIndent(),
-    )
+        """.trimIndent()
+    private val camera = program(vertex, look)
+    private val photo = program(vertex, look.replace("#extension GL_OES_EGL_image_external : require\n", "").replace("samplerExternalOES", "sampler2D"))
     private val stage = program(
         vertex,
         """
@@ -128,20 +131,22 @@ class BackgroundProgram {
     private val none = WarpUniforms()
     /** Quarter turns of the picture, anticlockwise. */
     private val TURNS = arrayOf(floatArrayOf(1f, 0f, 0f, 1f), floatArrayOf(0f, 1f, -1f, 0f), floatArrayOf(-1f, 0f, 0f, -1f), floatArrayOf(0f, -1f, 1f, 0f))
-    private fun c(n: String) = GLES20.glGetUniformLocation(camera, n)
-    private val uTex = c("uTex"); private val uCrop = c("uCrop"); private val uTurn = c("uTurn"); private val uAspect = c("uAspect")
-    private val uWarp = c("uWarp"); private val uCenter = c("uCenter"); private val uTint = c("uTint")
+    private class Places(id: Int) {
+        private val at = HashMap<String, Int>(); private val program = id
+        operator fun get(n: String) = at.getOrPut(n) { GLES20.glGetUniformLocation(program, n) }
+    }
+    private val cameraAt = Places(camera); private val photoAt = Places(photo)
 
-    fun drawCamera(texture: Int, matrix: FloatArray, sourceAspect: Float, targetAspect: Float, warp: WarpUniforms?, turn: Int = 0) {
-        val w = warp ?: none
-        GLES20.glUseProgram(camera)
+    fun drawCamera(texture: Int, matrix: FloatArray, sourceAspect: Float, targetAspect: Float, warp: WarpUniforms?, turn: Int = 0, photo: Boolean = false, lying: Boolean = false) {
+        val w = warp ?: none; val u = if (photo) photoAt else cameraAt
+        GLES20.glUseProgram(if (photo) this.photo else camera)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
-        GLES20.glUniformMatrix4fv(uTex, 1, false, matrix, 0)
-        if (targetAspect < sourceAspect) GLES20.glUniform2f(uCrop, targetAspect / sourceAspect, 1f) else GLES20.glUniform2f(uCrop, 1f, sourceAspect / targetAspect)
-        GLES20.glUniform1f(uAspect, targetAspect)
-        GLES20.glUniformMatrix2fv(uTurn, 1, false, TURNS[turn], 0)
-        GLES20.glUniform4fv(uWarp, 5, w.warps, 0); GLES20.glUniform4fv(uCenter, 1, w.center, 0); GLES20.glUniform4fv(uTint, 1, w.tint, 0)
+        GLES20.glBindTexture(if (photo) GLES20.GL_TEXTURE_2D else GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
+        GLES20.glUniformMatrix4fv(u["uTex"], 1, false, matrix, 0)
+        if (targetAspect < sourceAspect) GLES20.glUniform2f(u["uCrop"], targetAspect / sourceAspect, 1f) else GLES20.glUniform2f(u["uCrop"], 1f, sourceAspect / targetAspect)
+        GLES20.glUniform1f(u["uAspect"], targetAspect); GLES20.glUniform1f(u["uLying"], if (lying) 1f else 0f)
+        GLES20.glUniformMatrix2fv(u["uTurn"], 1, false, TURNS[turn], 0)
+        GLES20.glUniform4fv(u["uWarp"], 5, w.warps, 0); GLES20.glUniform4fv(u["uCenter"], 1, w.center, 0); GLES20.glUniform4fv(u["uTint"], 1, w.tint, 0)
         quad.draw()
     }
 

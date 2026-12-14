@@ -4,13 +4,13 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
 import android.provider.Settings
-import android.util.Size
 import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -18,18 +18,20 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.camera.core.*
-import androidx.camera.core.resolutionselector.AspectRatioStrategy
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.core.DisplayOrientedMeteringPointFactory
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -79,13 +81,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wobblecam.app.*
 import com.wobblecam.app.gl.GlEngine
 import com.wobblecam.app.gl.Placement
+import com.wobblecam.app.gl.Still
 import com.wobblecam.app.record.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 private val TIMERS = listOf(0, 3, 5, 10)
 private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
@@ -136,7 +139,10 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     var showLost by remember { mutableStateOf(false) }
     LaunchedEffect(lost, isFace) { showLost = false; if (lost && !isFace) { delay(1200); showLost = true } }
     var finishing by remember { mutableStateOf(false) }; var seconds by remember { mutableIntStateOf(0) }; var startedAt by remember { mutableLongStateOf(0L) }
-    var camera by remember { mutableStateOf<Camera?>(null) }
+    var feed by remember { mutableStateOf<Feed?>(null) }; val camera = feed?.camera
+    val sharp = remember { store.sharp }
+    var focus by remember { mutableStateOf<Offset?>(null) }; val ring = remember { Animatable(0f) }
+    LaunchedEffect(focus) { if (focus != null) { ring.snapTo(1f); ring.animateTo(0f, tween(1100)); focus = null } }
     val player = remember { MusicPlayer() }
     val recording = recorder != null
     val effects = remember { MusicPlayer() }
@@ -156,7 +162,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     // Phones have the camera lying on its side; on some tablets and foldables it is fitted the other way round.
     LaunchedEffect(turned, camera) { engine.screenTurn = turned; camera?.let { engine.tallPicture = it.cameraInfo.getSensorRotationDegrees(turned) % 180 != 0 } }
     MotionSensor(engine)
-    CameraFeed(engine, front, isFace, turned, { camera = it; hasTorch = it?.cameraInfo?.hasFlashUnit() == true }) { notice = it }
+    CameraFeed(engine, front, isFace, sharp, turned, { feed = it; hasTorch = it?.camera?.cameraInfo?.hasFlashUnit() == true }) { notice = it }
     LaunchedEffect(track) {
         val t = track
         if (t == null) player.stop() else { val pcm = withContext(Dispatchers.Default) { Music.pcm(t) }; player.play(pcm) }
@@ -169,7 +175,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
             val loop = track?.let { withContext(Dispatchers.Default) { Music.pcm(it) } }
             val useMic = mic && context.allowed(Manifest.permission.RECORD_AUDIO)
             runCatching {
-                withContext(Dispatchers.IO) { Recorder(store.tempFile(), 720, 1280, engine.turn, useMic, loop).also { it.start(); engine.startEncoding(it.surface, 720, 1280) } }
+                withContext(Dispatchers.IO) { Recorder.create(store.tempFile(), sharp, engine.turn, useMic, loop).also { it.start(); engine.startEncoding(it.surface, it.width, it.height, it.lying) } }
             }.onSuccess { recorder = it; startedAt = System.currentTimeMillis(); if (loop != null) player.play(loop) }
                 .onFailure { notice = "This phone couldn't start recording. Close other camera apps and try again." }
         }
@@ -186,13 +192,30 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
     }
 
     fun sound(pcm: ShortArray) { effects.play(pcm, loop = false); recorder?.addSound(pcm) }
-    fun shoot() = engine.takePhoto { photo ->
+    var shooting by remember { mutableStateOf(false) }
+    fun keep(photo: Bitmap) {
         scope.launch {
-            flash = true
             val saved = withContext(Dispatchers.IO) { runCatching { store.savePhoto(photo) }.getOrNull() }
-            flash = false
+            shooting = false
             notice = when { saved == null -> "Couldn't save the photo. Free up some storage and try again."; saved.second -> "Photo saved to your gallery and My videos"; else -> "Photo saved to My videos" }
         }
+    }
+    /** A real photo from the camera with the character drawn into it, or the live picture where the phone can't do both. */
+    fun shoot() {
+        if (shooting) return
+        shooting = true
+        scope.launch { flash = true; delay(90); flash = false }
+        val still = feed?.still
+        if (still == null) { engine.takePhoto(null, ::keep); return }
+        var pose = engine.rotation
+        still.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureStarted() { pose = engine.rotation }
+            override fun onCaptureSuccess(image: ImageProxy) {
+                val mirrored = front
+                scope.launch { val shot = withContext(Dispatchers.Default) { runCatching { Still.from(image, mirrored, pose) }.getOrNull().also { image.close() } }; engine.takePhoto(shot, ::keep) }
+            }
+            override fun onError(e: ImageCaptureException) { engine.takePhoto(null, ::keep) }
+        })
     }
     fun go() { if (photoMode) shoot() else start() }
     LaunchedEffect(count) { if (count > 0) { delay(1000); if (count == 1) { count = 0; go() } else count-- } }
@@ -224,7 +247,18 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
         Box(Modifier.width(maxOf(seen, minOf(maxWidth, 340.dp))).fillMaxHeight()) {
             EngineView(engine, Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp)).pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ -> val (ux, uy) = Placement.upOnScreen(engine.turn); size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += (pan.x * uy + pan.y * ux) * .4f }
+            }.pointerInput(camera) {
+                // Tap someone to make them sharp and bright.
+                detectTapGestures { p ->
+                    val c = camera ?: return@detectTapGestures; val screen = view.display ?: return@detectTapGestures
+                    val point = DisplayOrientedMeteringPointFactory(screen, c.cameraInfo, this.size.width.toFloat(), this.size.height.toFloat()).createPoint(p.x, p.y)
+                    runCatching { c.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(5, TimeUnit.SECONDS).build()) }; focus = p
+                }
             })
+            focus?.let { f ->
+                val k = ring.value
+                Box(Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f)) { Box(Modifier.offset { IntOffset((f.x - 36.dp.toPx()).toInt(), (f.y - 36.dp.toPx()).toInt()) }.size(72.dp).graphicsLayer { alpha = (k * 2).coerceAtMost(1f); scaleX = 1 + k * .25f; scaleY = 1 + k * .25f }.border(3.dp, Sun, CircleShape)) }
+            }
 
             // Top: leave, music, turn the camera round. While filming just the clock.
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -243,7 +277,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
             }
 
             // Right: camera settings, each with its name where there is room for it.
-            if (idle) CalmText(1f) {
+            if (idle && !shooting) CalmText(1f) {
                 Column(Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 12.dp), Arrangement.spacedBy(if (low) 6.dp else 10.dp), Alignment.CenterHorizontally) {
                     RailButton(if (mic) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (mic) "Mic on" else "Mic off", !low) { if (mic) mic = false else if (context.allowed(Manifest.permission.RECORD_AUDIO)) mic = true else askMic.launch(Manifest.permission.RECORD_AUDIO) }
                     RailButton(Icons.Rounded.Timer, if (timer > 0) "$timer sec" else "Timer", !low, timer > 0) { timer = TIMERS[(TIMERS.indexOf(timer) + 1) % TIMERS.size] }
@@ -285,7 +319,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
                         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(20.dp, if (low) 4.dp else 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             val step = SIZES.minBy { kotlin.math.abs(it.second - size) }
                             SideButton(Icons.Rounded.AspectRatio, "Size ${step.first}", idle && !isFace, "Change size") { size = SIZES[(SIZES.indexOf(step) + 1) % SIZES.size].second }
-                            Shutter(tint, recording, finishing, photoMode, if (recording) "Stop recording" else if (count > 0) "Cancel timer" else if (photoMode) "Take photo" else "Start recording", if (low) 68.dp else 84.dp) { if (recording) stop() else if (count > 0) count = 0 else if (timer > 0) count = timer else go() }
+                            Shutter(tint, recording, finishing || shooting, photoMode, if (recording) "Stop recording" else if (count > 0) "Cancel timer" else if (photoMode) "Take photo" else "Start recording", if (low) 68.dp else 84.dp) { if (recording) stop() else if (count > 0) count = 0 else if (timer > 0) count = timer else go() }
                             SideButton(if (photoMode) Icons.Rounded.PhotoCamera else Icons.Rounded.Videocam, if (photoMode) "Photo" else "Video", idle, "Switch between photo and video") { photoMode = !photoMode }
                         }
                     }
@@ -378,31 +412,6 @@ private val ChipGlass = Color(0xFF33294F)
         }
         if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
         onDispose { manager.unregisterListener(listener) }
-    }
-}
-
-@Composable private fun CameraFeed(engine: GlEngine, front: Boolean, faces: Boolean, turned: Int, onCamera: (Camera?) -> Unit, onError: (String) -> Unit) {
-    val context = LocalContext.current; val owner = LocalLifecycleOwner.current
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    LaunchedEffect(front, faces, turned) {
-        val provider = ProcessCameraProvider.awaitInstance(context)
-        fun selector(w: Int, h: Int) = ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-            .setResolutionStrategy(ResolutionStrategy(Size(w, h), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
-        val want = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-        // Left alone, many phones drop to 15 frames a second indoors. Ask for the steadiest range that tops out at 30.
-        val rate = runCatching { provider.getCameraInfo(want).supportedFrameRateRanges }.getOrNull().orEmpty().filter { it.upper == 30 }.maxByOrNull { it.lower }
-        val preview = Preview.Builder().setResolutionSelector(selector(1280, 720)).apply { if (rate != null) setTargetFrameRate(rate) }.build().apply { setSurfaceProvider(ContextCompat.getMainExecutor(context), engine::provideCamera) }
-        val cases = ArrayList<UseCase>().apply { add(preview) }
-        val tracker = if (faces) FaceTracker({ front }) { engine.face = it } else null
-        if (tracker != null) cases += ImageAnalysis.Builder().setResolutionSelector(selector(640, 360)).build().apply { setAnalyzer(executor, tracker) }
-        try {
-            if (!provider.hasCamera(want)) { onError("This phone doesn't have a ${if (front) "front" else "back"} camera."); return@LaunchedEffect }
-            provider.unbindAll()
-            onCamera(provider.bindToLifecycle(owner, want, *cases.toTypedArray()))
-            kotlinx.coroutines.awaitCancellation()
-        } catch (e: IllegalArgumentException) { onError("The camera couldn't start. Close other camera apps and try again.") }
-        finally { provider.unbind(*cases.toTypedArray()); tracker?.close(); onCamera(null) }
     }
 }
 

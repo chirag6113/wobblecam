@@ -10,11 +10,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,7 +42,7 @@ import com.wobblecam.app.notify.Reminders
     var camera by remember { mutableStateOf(has(Manifest.permission.CAMERA)) }; var mic by remember { mutableStateOf(has(Manifest.permission.RECORD_AUDIO)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { camera = has(Manifest.permission.CAMERA); mic = has(Manifest.permission.RECORD_AUDIO) }
     val phone = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
-    val kept = remember { store.videos() }
+    val kept = remember { store.videos() }; var sharp by remember { mutableStateOf(store.sharp) }
     Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
             TopBar("Settings", onBack)
@@ -49,6 +51,13 @@ import com.wobblecam.app.notify.Reminders
                 Group("What WobbleCam may use") {
                     SettingRow(Icons.Rounded.PhotoCamera, "Camera", if (camera) "Allowed" else "Off. Tap to allow it", onClick = phone)
                     SettingRow(Icons.Rounded.Mic, "Microphone", if (mic) "Allowed" else "Off. Videos have no voice", onClick = phone)
+                }
+                if (store.sharpPossible) Group("Video quality") {
+                    for ((best, name, about) in listOf(Triple(true, "Best, 1080p", "Sharpest. About 120 MB a minute"), Triple(false, "Light, 720p", "For slower phones. About 60 MB a minute")))
+                        Row(Modifier.fillMaxWidth().selectable(sharp == best, role = Role.RadioButton) { sharp = best; store.sharp = best }.heightIn(min = 68.dp).padding(18.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text(name, fontWeight = FontWeight.Bold, fontSize = 16.sp); Text(about, color = Mist, fontSize = 14.sp) }
+                            RadioButton(sharp == best, null)
+                        }
                 }
                 Group("On this phone") {
                     val photos = kept.count { it.isPhoto }; val videos = kept.size - photos

@@ -8,6 +8,7 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
@@ -47,7 +48,7 @@ class GlEngine {
     private var pbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
     private var released = false
 
-    private class Target(val surface: EGLSurface, val w: Int, val h: Int, val isEncoder: Boolean)
+    private class Target(val surface: EGLSurface, val w: Int, val h: Int, val isEncoder: Boolean, val lying: Boolean = false)
     private var preview: Target? = null
     private var encoder: Target? = null
 
@@ -60,6 +61,13 @@ class GlEngine {
     private var effect: Effect? = null
     private val epoch = System.nanoTime()
     private var lastFrame = 0L
+    private var filmOffset = 0L
+    private var filmed = 0L
+    /** When the camera took the picture that is being shown, and how many milliseconds later this drawing of it belongs. */
+    private var camTime = 0L
+    private var between = 0L
+    /** How the phone was held for that picture. Drawing the character for a later moment would make it swim over the background. */
+    private var held: FloatArray? = null
 
     // Written by the UI and sensor threads, read when drawing.
     @Volatile var joyX = 0f
@@ -106,6 +114,8 @@ class GlEngine {
     private var faceFade = 0f
 
     private var glb: GlbRenderer? = null
+    /** The model couldn't be loaded, so there is nothing to wait for. */
+    private var failed = false
     private var clip: String? = null
     private var restart = false
     /** Called on the drawing thread when a GLB character can't be shown. */
@@ -123,6 +133,7 @@ class GlEngine {
         effect = value
         val pal = value as? Effect.Character
         makeIdle(); glb?.release(); glb = null
+        failed = false
         pal?.pack?.let { load(value, it) }
         clip = null
         placed = false
@@ -141,14 +152,41 @@ class GlEngine {
             if (effect !== wanted) return@post
             makeIdle()
             result.mapCatching { glb = GlbRenderer(glbProgram, it) }.onFailure {
+                failed = true
                 Log.e("GlEngine", "Model ${pack.id}", it)
                 onModelError?.invoke((it as? GlbException)?.message ?: "${pack.name} couldn't be loaded. Try another character.")
             }
         }
     }
 
-    /** Hands over the next frame on the engine thread, 1080x1920 or, with the phone on its side, 1920x1080. */
-    fun takePhoto(done: (Bitmap) -> Unit) = post { capture = done }
+    /** Draws the character into [still], or takes the next live frame when there is none. Hands the photo over on the engine thread, upright. */
+    fun takePhoto(still: Still?, done: (Bitmap) -> Unit) = post { whenReady(60) { if (still == null || !develop(still, done)) capture = done } }
+
+    /** A photo without its character is no use, so on a slow phone wait for the model, up to [tries] tenths of a second. */
+    private fun whenReady(tries: Int, block: () -> Unit) {
+        if (tries > 0 && glb == null && !failed && effect is Effect.Character) handler.postDelayed({ if (!released) whenReady(tries - 1, block) }, 100) else block()
+    }
+
+    /** Photos are bigger than the video and don't depend on it. The character stands where it stood when the photo was taken. */
+    private fun develop(still: Still, done: (Bitmap) -> Unit): Boolean {
+        val most = IntArray(1); makeIdle(); GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, most, 0)
+        if (maxOf(still.picture.width, still.picture.height) > most[0]) return false
+        val h = minOf(maxOf(still.picture.width, still.picture.height), PHOTO) / 16 * 16; val w = h * 9 / 16
+        val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        for (p in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, p, GLES20.GL_LINEAR)
+        for (p in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T)) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, p, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, still.picture, 0); still.picture.recycle()
+        val now = held; if (still.pose != null) held = still.pose
+        val warp = updateFace(0f); aim(w.toFloat() / h, false, 0f); held = now
+        val photo = offscreen(w, h, turn) {
+            GLES20.glViewport(0, 0, w, h); GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            background.drawCamera(ids[0], still.matrix, still.aspect, w.toFloat() / h, warp, 0, photo = true)
+            glb?.let { shadow.draw(); it.draw() }
+        }
+        makeIdle(); GLES20.glDeleteTextures(1, ids, 0)
+        photo?.let(done)
+        return photo != null
+    }
 
     fun resetPosition() = post { placed = false; extraYaw = 0f }
 
@@ -161,7 +199,8 @@ class GlEngine {
     /** Returns once the engine has let go of the surface, as TextureView requires. */
     fun detachPreview() = blocking { detachPreviewNow() }
 
-    fun startEncoding(surface: Surface, w: Int, h: Int) = blocking { encoder = window(surface, w, h, true) }
+    /** [lying] draws the picture a quarter turn anticlockwise, for video encoders that only take wide pictures. */
+    fun startEncoding(surface: Surface, w: Int, h: Int, lying: Boolean) = blocking { filmOffset = 0L; filmed = 0L; encoder = window(surface, w, h, true, lying) }
     fun stopEncoding() = blocking { encoder?.let { makeIdle(); EGL14.eglDestroySurface(display, it.surface) }; encoder = null }
 
     /** Connects a CameraX preview stream. */
@@ -220,7 +259,7 @@ class GlEngine {
     fun release() {
         handler.post {
             released = true
-            handler.removeCallbacks(ticker)
+            handler.removeCallbacks(ticker); handler.removeCallbacks(extra)
             detachPreviewNow()
             encoder?.let { EGL14.eglDestroySurface(display, it.surface) }; encoder = null
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -260,10 +299,10 @@ class GlEngine {
         return if (n[0] > 0) out[0] else null
     }
 
-    private fun window(native: Any, w: Int, h: Int, isEncoder: Boolean): Target? {
+    private fun window(native: Any, w: Int, h: Int, isEncoder: Boolean, lying: Boolean = false): Target? {
         val s = EGL14.eglCreateWindowSurface(display, config, native, intArrayOf(EGL14.EGL_NONE), 0)
         if (s == null || s == EGL14.EGL_NO_SURFACE) { Log.e("GlEngine", "No surface: ${EGL14.eglGetError()}"); return null }
-        return Target(s, w, h, isEncoder)
+        return Target(s, w, h, isEncoder, lying)
     }
 
     private fun makeIdle() { EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context) }
@@ -284,8 +323,20 @@ class GlEngine {
         texture.updateTexImage()
         texture.getTransformMatrix(camMatrix)
         hasFrame = true
+        held = rotation
+        val gap = (texture.timestamp - camTime) / 1_000_000; camTime = texture.timestamp
+        between = 0L
         drawFrame()
+        // In a dim room the camera slows down. Draw a few times more with the same picture, so characters don't stutter.
+        handler.removeCallbacks(extra)
+        pieces = if (gap in 45..250) ((gap + 16) / 33).toInt() else 1; piece = 0; pause = gap / pieces
+        queueExtra()
     }
+    private var pieces = 1
+    private var piece = 0
+    private var pause = 0L
+    private val extra = Runnable { if (!released && camTexture != null && hasFrame) { between = pause * piece; drawFrame(); queueExtra() } }
+    private fun queueExtra() { if (++piece < pieces) handler.postDelayed(extra, (pause - (System.nanoTime() - lastFrame) / 1_000_000).coerceAtLeast(1)) }
 
     private val view = FloatArray(16)
     private val proj = FloatArray(16)
@@ -299,19 +350,40 @@ class GlEngine {
         lastFrame = now
         val stage = stageColor
         // The last row of the sensor matrix is the way up in the room, along the phone's own right and top edges.
-        turn = rotation?.takeIf { stage == null }?.let { Placement.turn(it[8], it[9], turn) } ?: 0
+        turn = held?.takeIf { stage == null }?.let { Placement.turn(it[8], it[9], turn) } ?: 0
 
         val warp = if (stage == null) updateFace(dt) else null
+        aim(targets[0].w.toFloat() / targets[0].h, stage != null, dt)
+
+        for (t in targets) {
+            if (!EGL14.eglMakeCurrent(display, t.surface, t.surface, context)) continue
+            render(t.w, t.h, stage, warp, t.lying)
+            if (t.isEncoder) EGLExt.eglPresentationTimeANDROID(display, t.surface, filmTime(now))
+            EGL14.eglSwapBuffers(display, t.surface)
+        }
+        capture?.let { done -> capture = null; offscreen(1080, 1920, turn) { render(1080, 1920, stage, warp) }?.let(done) }
+    }
+
+    /** The camera's own clock ticks evenly, drawing doesn't. Videos that follow the camera play more smoothly. */
+    private fun filmTime(now: Long): Long {
+        val t = camTexture?.timestamp ?: return now
+        if (t == 0L) return now
+        if (filmOffset == 0L) filmOffset = now - t
+        filmed = maxOf(t + between * 1_000_000 + filmOffset, filmed + 1_000_000)
+        return filmed
+    }
+
+    /** Moves the character on by [dt] seconds and works out where it is in a picture of this [aspect]. */
+    private fun aim(aspect: Float, stage: Boolean, dt: Float) {
         if (glb != null) {
-            val aspect = targets[0].w.toFloat() / targets[0].h
-            updateCamera(aspect, stage != null)
-            val walk = updateMotion(dt, aspect, stage != null)
+            updateCamera(aspect, stage)
+            val walk = updateMotion(dt, aspect, stage)
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, posX, lift, posZ)
             Matrix.rotateM(model, 0, yaw + extraYaw, 0f, 1f, 0f)
-            val s = if (stage != null) 1f else .85f * scale
+            val s = if (stage) 1f else .85f * scale
             Matrix.scaleM(model, 0, s, s, s)
-            if (stage == null) checkInView()
+            if (!stage) checkInView()
             makeIdle()
             glb?.let { g ->
                 g.animate(clip, walk, dt, restart); restart = false
@@ -319,25 +391,18 @@ class GlEngine {
                 g.prepare(model, view, proj)
             }
         }
-
-        for (t in targets) {
-            if (!EGL14.eglMakeCurrent(display, t.surface, t.surface, context)) continue
-            render(t.w, t.h, stage, warp)
-            if (t.isEncoder) EGLExt.eglPresentationTimeANDROID(display, t.surface, now)
-            EGL14.eglSwapBuffers(display, t.surface)
-        }
-        capture?.let { done -> capture = null; offscreen(1080, 1920, turn) { render(1080, 1920, stage, warp) }?.let(done) }
     }
 
-    private fun render(w: Int, h: Int, stage: Long?, warp: WarpUniforms?) {
+    private fun render(w: Int, h: Int, stage: Long?, warp: WarpUniforms?, lying: Boolean = false) {
+        val aspect = if (lying) h.toFloat() / w else w.toFloat() / h
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (stage != null) background.drawStage(stage.toInt(), w.toFloat() / h, rugY, rugHalf, .5f + stageShift / 2)
+        if (stage != null) background.drawStage(stage.toInt(), aspect, rugY, rugHalf, .5f + stageShift / 2)
         else if (hasFrame) {
-            background.drawCamera(camTexId, camMatrix, if (tallPicture) camAspect else 1 / camAspect, w.toFloat() / h, warp, (4 - screenTurn) % 4)
+            background.drawCamera(camTexId, camMatrix, if (tallPicture) camAspect else 1 / camAspect, aspect, warp, (4 - screenTurn) % 4, lying = lying)
         }
-        glb?.let { shadow.draw(); it.draw() }
+        glb?.let { shadow.draw(lying); it.draw(lying) }
     }
 
     private fun offscreen(w: Int, h: Int, angle: Int = 0, draw: () -> Unit): Bitmap? {
@@ -356,7 +421,7 @@ class GlEngine {
     private fun updateCamera(aspect: Float, stage: Boolean) {
         Matrix.perspectiveM(proj, 0, if (stage && stageClose) 33f else FOV, aspect, .05f, 40f)
         if (stage && stageShift > 0f) proj[8] -= stageShift
-        val r = rotation
+        val r = held
         // Lying flat or pointing at the ceiling there is no floor ahead to stand on, so use a fixed view until the phone is held up.
         // How far the camera points up (+1) or down (-1); r[10] is the phone's own "towards you" axis in world space.
         val up = if (r == null) 0f else -r[10]
@@ -468,6 +533,8 @@ class GlEngine {
         /** Parsing is the slow part, so the last few models are kept. */
         private val models = ModelCache()
         private const val FOV = 62f
+        /** Long side of a photo. */
+        private const val PHOTO = 2880
         private const val EYE = 1.25f
         private val Y_TO_Z_UP = floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 0f, 1f)
     }

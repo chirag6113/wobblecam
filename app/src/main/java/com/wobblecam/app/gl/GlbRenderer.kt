@@ -121,10 +121,10 @@ class GlbRenderer(private val program: GlbProgram, val source: LoadedGlb) {
         }
     }
 
-    fun draw() {
+    fun draw(lying: Boolean = false) {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glUseProgram(program.id)
-        GLES30.glUniformMatrix4fv(program.u("uVp"), 1, false, vp, 0); GLES30.glUniform3fv(program.u("uEye"), 1, eye, 0)
+        GLES30.glUniformMatrix4fv(program.u("uVp"), 1, false, if (lying) layDown(vp) else vp, 0); GLES30.glUniform3fv(program.u("uEye"), 1, eye, 0)
         GLES30.glUniform1i(program.u("uTexture"), 0); GLES30.glUniform1i(program.u("uBones"), 1)
         pass(blend = false)
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA); GLES30.glDepthMask(false)
