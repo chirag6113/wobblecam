@@ -179,8 +179,8 @@ class GlEngine {
         if (!ok) request.willNotProvideSurface()
     }
 
-    /** Renders a character on a transparent background, for cards and buttons. Blocks; call off the main thread. */
-    fun thumbnail(pal: Effect.Character, size: Int): Bitmap? {
+    /** Renders a character on a transparent background, [seconds] into the move called [move]. [back] leaves space for jumps. Blocks; call off the main thread. */
+    fun thumbnail(pal: Effect.Character, size: Int, move: String = "Wave", seconds: Float = .3f, back: Float = 1f): Bitmap? {
         var bitmap: Bitmap? = null
         val source = runCatching { models.get(pal.pack) }.getOrNull() ?: return null
         blocking {
@@ -192,13 +192,13 @@ class GlEngine {
             // Low, long models (cars) are seen from the side and closer.
             val low = source.tall < .6f; val side = if (low) 1.5f else .5f
             // A group is bigger than one character, so step back until it fits.
-            val far = if (low) 1f else maxOf(1f, source.tall / .98f, source.reach / .47f)
-            Matrix.setLookAtM(view, 0, side, .8f, if (low) 1.6f else 2.1f * far, 0f, source.tall * .5f, 0f, 0f, 1f, 0f)
+            val far = back * if (low) 1f else maxOf(1f, source.tall / .98f, source.reach / .47f)
+            Matrix.setLookAtM(view, 0, side * back, .8f, (if (low) 1.6f else 2.1f) * far, 0f, source.tall * .5f, 0f, 0f, 1f, 0f)
             Matrix.perspectiveM(proj, 0, if (low) 26f else 30f, 1f, .1f, 10f)
             Matrix.setIdentityM(model, 0)
             GlbRenderer(glbProgram, source).run {
                 shadow.prepare(model, view, proj, shadowSize)
-                repeat(6) { animate(pal.moves.find { it.label == "Wave" }?.clip, 0f, .05f, false) }; prepare(model, view, proj)
+                repeat((seconds / .05f).toInt().coerceAtLeast(1)) { animate(pal.moves.find { it.label == move }?.clip, 0f, .05f, false) }; prepare(model, view, proj)
                 shadow.draw(); draw(); release()
             }
             }

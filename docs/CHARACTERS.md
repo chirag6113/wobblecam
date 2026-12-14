@@ -44,6 +44,8 @@ Not supported: Draco, Meshopt or KTX2 compression, and shape keys (they are igno
 - `tools/parts.py` – shared shapes, skeleton and dance moves.
 - `tools/studio.py` – builds the mesh, paints the texture, adds knees and elbows, keeps feet on the floor, writes the GLB. Blender (`unwrap_blender.py`) only simplifies and unwraps.
 
+Every shipped character also sends its own notification: add its line to `notify/Notes.kt` (a move, the second to freeze it at, a speech bubble, a title and one short line). A test checks that nobody is missing and no two are the same.
+
 `thumb.webp` is the card picture. Without it the app draws one itself on first start, so after changing a character delete it, run the app once, and copy the PNG from `cache/thumbs` back as WebP.
 
 All characters are our own designs. Please don't add characters, cars or logos that belong to someone else: Google Play removes apps for that.

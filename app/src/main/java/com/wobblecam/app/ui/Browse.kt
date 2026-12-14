@@ -50,6 +50,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wobblecam.app.*
+import com.wobblecam.app.notify.Reminders
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -188,22 +189,24 @@ internal fun fileName(context: Context, uri: Uri): String =
     }
 }
 
-@Composable fun SettingsScreen(onBack: () -> Unit, onIntro: () -> Unit) {
+@Composable fun SettingsScreen(reminders: Reminders, onBack: () -> Unit, onIntro: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         TopBar("Settings", onBack)
         SettingRow(Icons.Rounded.CameraAlt, "Permissions", "Camera and microphone access") {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         }
-        SettingRow(Icons.Rounded.Replay, "Watch the intro again", "See the three welcome pages", onIntro)
+        NotesSettings(reminders)
+        SettingRow(Icons.Rounded.Replay, "Watch the intro again", "See the three welcome pages", onClick = onIntro)
         Text("Faces are tracked on your phone. Videos stay here until you share them.", Modifier.padding(24.dp, 18.dp), color = Mist, fontSize = 14.sp, lineHeight = 20.sp)
         Text("Version ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}", Modifier.padding(horizontal = 24.dp), color = Mist, fontSize = 13.sp)
     }
 }
 
-@Composable private fun SettingRow(icon: ImageVector, text: String, sub: String, onClick: () -> Unit) =
+@Composable fun SettingRow(icon: ImageVector, text: String, sub: String, end: @Composable () -> Unit = {}, onClick: () -> Unit) =
     Row(Modifier.padding(16.dp, 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).clickable(onClick = onClick).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Violet)
         Spacer(Modifier.width(16.dp))
-        Column { Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp); Text(sub, color = Mist, fontSize = 14.sp) }
+        Column(Modifier.weight(1f)) { Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp); Text(sub, color = Mist, fontSize = 14.sp) }
+        end()
     }
