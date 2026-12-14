@@ -59,6 +59,17 @@ class PlacementTest {
         assertEquals(-1.52f, Placement.place(view(0.0, -25.0, 0.0), tanHalf, aspect, eye, 0).z, .02f)
     }
 
+    /** Whatever is tapped, and however the phone is held, the feet land on that very spot and never under the floor. */
+    @Test fun tapPutsTheFeetThere() {
+        for (roll in listOf(0.0, 90.0, 180.0, 270.0, 15.0)) for (pitch in -60..30 step 10) for (u in listOf(-.8f, 0f, .7f)) for (v in listOf(-.8f, -.3f, .2f, .6f)) {
+            val m = view(roll, pitch.toDouble(), 70.0); val s = Placement.at(m, tanHalf, aspect, eye, u, v)
+            assertTrue(s.lift >= 0f); val far = kotlin.math.hypot(s.x, s.z); assertTrue("$far", far in .34f..3.41f)
+            if (far < .36f) continue // straight down at someone's own feet
+            val feet = seen(m, s.x, s.lift, s.z); assertNotNull("roll $roll pitch $pitch tap $u $v", feet)
+            assertEquals("roll $roll pitch $pitch tap $u $v", u, feet!!.first, .01f); assertEquals("roll $roll pitch $pitch tap $u $v", v, feet.second, .01f)
+        }
+    }
+
     @Test fun feetStayAboveTheButtons() {
         for (covered in listOf(.1f, .2f, .3f, .4f)) for (pitch in -20..20 step 4) {
             val m = view(0.0, pitch.toDouble(), 40.0); val s = Placement.place(m, tanHalf, aspect, eye, 0, covered)

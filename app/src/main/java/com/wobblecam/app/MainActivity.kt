@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.Intro -> IntroScreen { model.store.introDone = true; model.home() }
                                 Screen.Home -> { HomeScreen(model.store, model::go); NotesInvite(model.reminders, model.store) }
                                 is Screen.Choose -> ChooseScreen(s.category) { model.go(Screen.Record(it)) }
-                                is Screen.Record -> RecordScreen(s.filterId, model.store, model::back) { take, id -> model.go(Screen.Review(take, id)) }
+                                is Screen.Record -> RecordScreen(s.filterId, model.store, model::back) { take, id -> model.swap(Screen.Record(id)); model.go(Screen.Review(take, id)) }
                                 is Screen.Review -> ReviewScreen(s.take, model.store, model::back) { file, ok -> model.swap(Screen.Done(file, ok, s.filterId)) }
                                 is Screen.Done -> DoneScreen(s, model.store, model::home) { model.home(); model.go(Screen.Record(it)) }
                                 Screen.Collection -> CollectionScreen(model.store, { model.go(Screen.Watch(it)) }) { model.go(Screen.Record(filtersIn(Category.VIRAL).first().id)) }

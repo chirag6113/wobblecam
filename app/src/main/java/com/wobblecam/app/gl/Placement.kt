@@ -50,6 +50,21 @@ object Placement {
         return if (along < .05f) 0f else max(0f, eye + down.y(k) / along * dist)
     }
 
+    /**
+     * Feet exactly where someone tapped. [u] and [v] are the place in the picture, -1 to 1, right and up. On the floor when
+     * the floor is there and not too far off; otherwise as high as it takes, which is what a table or a shelf needs.
+     */
+    fun at(view: FloatArray, tanHalf: Float, aspect: Float, eye: Float, u: Float, v: Float): Spot {
+        val a = u * tanHalf * aspect; val b = v * tanHalf
+        val x = -view[2] + view[0] * a + view[1] * b; val y = -view[6] + view[4] * a + view[5] * b; val z = -view[10] + view[8] * a + view[9] * b
+        val level = hypot(x, z).coerceAtLeast(1e-3f)
+        val floor = if (y < 0f) eye / -y * level else Float.MAX_VALUE
+        val dist = floor.coerceIn(NEAR, FAR)
+        return Spot(x / level * dist, z / level * dist, if (floor <= FAR) 0f else max(0f, eye + y / level * dist))
+    }
+    private const val NEAR = .35f
+    private const val FAR = 3.4f
+
     /** Level direction the camera faces; looking straight down, the way the top of the picture points. */
     fun ahead(view: FloatArray, turn: Int): Pair<Float, Float> {
         var x = -view[2]; var z = -view[10]

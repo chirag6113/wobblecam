@@ -98,6 +98,12 @@ class GlEngine {
     private var posX = 0f
     private var posZ = -2.2f
     private var lift = 0f
+    /** Where in the picture someone tapped to put the character, -1 to 1. It stays there in the room until they choose another spot. */
+    private var pin: Pair<Float, Float>? = null
+    private var pinMoved = false
+    private var viewAspect = 9f / 16f
+    /** Seconds since the character was put down by hand; it lands from a small hop. */
+    private var hop = 1f
     private var yaw = 0f
     private var placed = false
     private var flat = false
@@ -138,7 +144,7 @@ class GlEngine {
         failed = false
         pal?.pack?.let { load(value, it) }
         clip = null
-        placed = false
+        if (pin == null) placed = false
         smooth.clear()
     }
 
@@ -190,7 +196,21 @@ class GlEngine {
         return photo != null
     }
 
-    fun resetPosition() = post { placed = false; extraYaw = 0f }
+    fun resetPosition() = post { placed = false; pin = null; extraYaw = 0f }
+
+    /** Stands the character with its feet at this point of the picture, 0 to 1 from the left and from the top, with a little hop. */
+    fun placeAt(x: Float, y: Float) = post {
+        if (glb == null) return@post
+        pin = x * 2 - 1 to 1 - y * 2; pinMoved = false; extraYaw = 0f; hop = 0f
+        pinNow()
+    }
+
+    private fun pinNow() {
+        val (u, v) = pin ?: return
+        val spot = Placement.at(view, tan(Math.toRadians(FOV / 2.0)).toFloat(), viewAspect, EYE, u, v)
+        posX = spot.x; posZ = spot.z; lift = spot.lift; placed = true
+        yaw = Math.toDegrees(atan2(-posX, -posZ).toDouble()).toFloat()
+    }
 
     fun attachPreview(texture: SurfaceTexture, w: Int, h: Int) = post {
         detachPreviewNow()
@@ -381,7 +401,7 @@ class GlEngine {
             updateCamera(aspect, stage)
             val walk = updateMotion(dt, aspect, stage)
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, posX, lift, posZ)
+            Matrix.translateM(model, 0, posX, lift + if (hop < HOP) .16f * (1 - hop / HOP) * (1 + hop / HOP) else 0f, posZ)
             Matrix.rotateM(model, 0, yaw + extraYaw, 0f, 1f, 0f)
             val s = if (stage) 1f else .85f * scale
             Matrix.scaleM(model, 0, s, s, s)
@@ -433,10 +453,10 @@ class GlEngine {
         // The motion sensor starts a moment after the camera. Placing the character before it has settled would leave it
         // behind or beside the camera, so keep it in front until half a second after tracking starts.
         val nowTracking = r != null && !frontCamera && !flat && !stage
-        if (nowTracking != tracking) { tracking = nowTracking; settleUntil = lastFrame + 500_000_000L; trackingSince = lastFrame; placed = false }
+        if (nowTracking != tracking) { tracking = nowTracking; settleUntil = lastFrame + 500_000_000L; trackingSince = lastFrame; placed = false; pin = null }
         // Turned in the hand: stand it in the new picture once the phone comes to rest. Not mid-video, where it would jump.
-        if (turn != heldTurn) { heldTurn = turn; if (encoder == null || !tracking) settleUntil = lastFrame + 700_000_000L }
-        if (lastFrame < settleUntil && hypot(joyX, joyY) < .08f) placed = false
+        if (turn != heldTurn) { heldTurn = turn; if (!tracking) pin = null; if (pin == null && (encoder == null || !tracking)) settleUntil = lastFrame + 700_000_000L }
+        if (lastFrame < settleUntil && pin == null && hypot(joyX, joyY) < .08f) placed = false
         when {
             stage -> {
                 // A group needs more room than one character, and so does anyone in a narrow picture.
@@ -481,9 +501,9 @@ class GlEngine {
         val p = FloatArray(4); val q = FloatArray(4)
         Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, lift + .42f * scale, posZ, 1f), 0)
         Matrix.multiplyMV(q, 0, proj, 0, p, 0)
-        if (slidAway(q)) { placed = false; return }
+        if (pin == null && slidAway(q)) { placed = false; return }
         val now = q[3] > 0f && kotlin.math.abs(q[0]) < q[3] * 1.15f && kotlin.math.abs(q[1]) < q[3] * 1.15f
-        if (!now && tracking && lastFrame - trackingSince < 4_000_000_000L && hypot(joyX, joyY) < .08f) { placed = false; return }
+        if (!now && pin == null && tracking && lastFrame - trackingSince < 4_000_000_000L && hypot(joyX, joyY) < .08f) { placed = false; return }
         if (now != inView) { inView = now; onInView?.invoke(now) }
     }
 
@@ -491,8 +511,12 @@ class GlEngine {
     private fun updateMotion(dt: Float, aspect: Float, stage: Boolean): Float {
         if (stage) { posX = 0f; posZ = 0f; yaw = 0f; lift = 0f; return 0f }
         val tanHalf = tan(Math.toRadians(FOV / 2.0)).toFloat()
-        val (hx, hz) = Placement.ahead(view, turn)
-        if (!placed) {
+        val (hx, hz) = Placement.ahead(view, turn); viewAspect = aspect; hop += dt
+        if (pin != null) {
+            // While the motion sensor is still finding its feet and nobody moves, hold on to the spot in the picture.
+            if (turning > STILL || hypot(joyX, joyY) > .08f || encoder != null) pinMoved = true
+            if (!pinMoved && lastFrame - trackingSince < 12_000_000_000L) pinNow()
+        } else if (!placed) {
             val spot = Placement.place(view, tanHalf, aspect, EYE, turn, covered)
             posX = spot.x; posZ = spot.z; lift = spot.lift
             yaw = Math.toDegrees(atan2(-posX, -posZ).toDouble()).toFloat()
@@ -555,6 +579,8 @@ class GlEngine {
         private const val EYE = 1.25f
         /** Slower than this and the phone counts as held still, shaky hands included. */
         private const val STILL = .12f
+        /** How long landing on a tapped spot takes, in seconds. */
+        private const val HOP = .26f
         private val Y_TO_Z_UP = floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 0f, 1f)
     }
 }

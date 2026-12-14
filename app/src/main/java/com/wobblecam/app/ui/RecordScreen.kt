@@ -247,17 +247,19 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
         Box(Modifier.width(maxOf(seen, minOf(maxWidth, 340.dp))).fillMaxHeight()) {
             EngineView(engine, Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp)).pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ -> val (ux, uy) = Placement.upOnScreen(engine.turn); size = (size * zoom).coerceIn(.4f, 2.4f); engine.extraYaw += (pan.x * uy + pan.y * ux) * .4f }
-            }.pointerInput(camera) {
-                // Tap someone to make them sharp and bright.
+            }.pointerInput(camera, isFace) {
+                // A tap puts the character there, and makes that part of the picture sharp and bright.
                 detectTapGestures { p ->
+                    if (!isFace) engine.placeAt(p.x / this.size.width, p.y / this.size.height)
+                    focus = p; hint = false
                     val c = camera ?: return@detectTapGestures; val screen = view.display ?: return@detectTapGestures
                     val point = DisplayOrientedMeteringPointFactory(screen, c.cameraInfo, this.size.width.toFloat(), this.size.height.toFloat()).createPoint(p.x, p.y)
-                    runCatching { c.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(5, TimeUnit.SECONDS).build()) }; focus = p
+                    runCatching { c.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(5, TimeUnit.SECONDS).build()) }
                 }
             })
             focus?.let { f ->
                 val k = ring.value
-                Box(Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f)) { Box(Modifier.offset { IntOffset((f.x - 36.dp.toPx()).toInt(), (f.y - 36.dp.toPx()).toInt()) }.size(72.dp).graphicsLayer { alpha = (k * 2).coerceAtMost(1f); scaleX = 1 + k * .25f; scaleY = 1 + k * .25f }.border(3.dp, Sun, CircleShape)) }
+                Box(Modifier.align(Alignment.TopCenter).width(seen).aspectRatio(9f / 16f)) { Box(Modifier.offset { IntOffset((f.x - 36.dp.toPx()).toInt(), (f.y - 36.dp.toPx()).toInt()) }.size(72.dp).graphicsLayer { alpha = (k * 2).coerceAtMost(1f); scaleX = 1 + k * .25f; scaleY = (1 + k * .25f) * if (isFace) 1f else .42f }.border(3.dp, Sun, CircleShape)) }
             }
 
             // Top: leave, music, turn the camera round. While filming just the clock.
@@ -288,7 +290,7 @@ private fun Context.allowed(p: String) = ContextCompat.checkSelfPermission(this,
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (notice == null && showLost) Box(Modifier.padding(bottom = 10.dp).press(CircleShape, Color.White) { engine.resetPosition() }.heightIn(min = 48.dp).padding(22.dp, 10.dp), Alignment.Center) { Text("Bring ${filter.name} back", style = display(17, Ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                else (notice ?: if (hint && !isFace && !recording) "Pinch to resize. Drag to turn." else null)?.let { Text(it, Modifier.padding(24.dp, 10.dp).clip(RoundedCornerShape(18.dp)).background(Glass).padding(18.dp, 10.dp), color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center) }
+                else (notice ?: if (hint && !isFace && !recording) "Tap to put me on the floor or a table" else null)?.let { Text(it, Modifier.padding(24.dp, 10.dp).clip(RoundedCornerShape(18.dp)).background(Glass).padding(18.dp, 10.dp), color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center) }
                 if (!isFace) Joystick(Modifier.align(Alignment.Start).padding(start = 14.dp, bottom = 6.dp), if (low) 76.dp else 100.dp) { x, y -> engine.joyX = x; engine.joyY = y }
 
                 Column(Modifier.fillMaxWidth().onSizeChanged { engine.covered = ((with(density) { it.height.toDp() } - below) / tallness).coerceIn(0f, .45f) }.background(Brush.verticalGradient(0f to Color.Transparent, .3f to Color(0xB8000000), .6f to Color.Black)).padding(top = 16.dp, bottom = if (low) 0.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
