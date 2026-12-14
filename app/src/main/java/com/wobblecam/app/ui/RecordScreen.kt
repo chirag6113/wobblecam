@@ -410,8 +410,13 @@ private val ChipGlass = Color(0xFF33294F)
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
         }
+        val gyro = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) { engine.turning += (kotlin.math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) - engine.turning) * .2f }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
+        }
         if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        onDispose { manager.unregisterListener(listener) }
+        manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { manager.registerListener(gyro, it, SensorManager.SENSOR_DELAY_GAME) }
+        onDispose { manager.unregisterListener(listener); manager.unregisterListener(gyro) }
     }
 }
 

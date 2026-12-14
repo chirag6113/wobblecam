@@ -85,6 +85,8 @@ class GlEngine {
     @Volatile var covered = 0f
     /** Device rotation in OpenGL layout, or null when the phone has no usable motion sensor. */
     @Volatile var rotation: FloatArray? = null
+    /** How fast the phone is being turned, in radians a second, from the gyroscope. */
+    @Volatile var turning = 0f
     @Volatile var face: FacePoints? = null
     /** How the phone is held: clockwise degrees that make the picture upright. 0, 90, 180 or 270. */
     @Volatile var turn = 0; private set
@@ -387,6 +389,7 @@ class GlEngine {
             makeIdle()
             glb?.let { g ->
                 g.animate(clip, walk, dt, restart); restart = false
+                shadow.show = if (stage) 1f else (((EYE - lift) / hypot(posX, posZ).coerceAtLeast(.1f) - .04f) / .14f).coerceIn(0f, 1f)
                 shadow.prepare(model, view, proj, g.shadowSize)
                 g.prepare(model, view, proj)
             }
@@ -460,11 +463,25 @@ class GlEngine {
         }
     }
 
-    /** Motion sensors sometimes jump. Just after opening, a lost character is simply put back; later the screen offers to. */
+    /**
+     * Motion sensors need a few seconds to find out how the phone is held, above all when it was lying down before, and the
+     * character slides away meanwhile. If it does so while the phone is being held still, it is put back where it belongs.
+     */
+    private fun slidAway(middle: FloatArray): Boolean {
+        if (!tracking || encoder != null || turning > STILL || lastFrame - trackingSince > 12_000_000_000L || hypot(joyX, joyY) > .08f) return false
+        if (middle[3] <= 0f || kotlin.math.abs(middle[0]) > middle[3] * .5f) return true
+        if (turn != 0) return kotlin.math.abs(middle[1]) > middle[3] * .9f
+        val p = FloatArray(4); val feet = FloatArray(4)
+        Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, lift, posZ, 1f), 0); Matrix.multiplyMV(feet, 0, proj, 0, p, 0)
+        return feet[3] <= 0f || feet[1] / feet[3] < 2 * covered - 1 - .08f
+    }
+
+    /** Just after opening, a lost character is simply put back; later the screen offers to. */
     private fun checkInView() {
         val p = FloatArray(4); val q = FloatArray(4)
         Matrix.multiplyMV(p, 0, view, 0, floatArrayOf(posX, lift + .42f * scale, posZ, 1f), 0)
         Matrix.multiplyMV(q, 0, proj, 0, p, 0)
+        if (slidAway(q)) { placed = false; return }
         val now = q[3] > 0f && kotlin.math.abs(q[0]) < q[3] * 1.15f && kotlin.math.abs(q[1]) < q[3] * 1.15f
         if (!now && tracking && lastFrame - trackingSince < 4_000_000_000L && hypot(joyX, joyY) < .08f) { placed = false; return }
         if (now != inView) { inView = now; onInView?.invoke(now) }
@@ -536,6 +553,8 @@ class GlEngine {
         /** Long side of a photo. */
         private const val PHOTO = 2880
         private const val EYE = 1.25f
+        /** Slower than this and the phone counts as held still, shaky hands included. */
+        private const val STILL = .12f
         private val Y_TO_Z_UP = floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 0f, 1f)
     }
 }

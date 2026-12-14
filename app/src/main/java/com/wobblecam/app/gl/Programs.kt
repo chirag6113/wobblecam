@@ -45,9 +45,12 @@ class Mesh(data: FloatArray) {
 class ShadowProgram {
     private val id = program(
         "uniform mat4 uMvp; attribute vec3 aPos; attribute vec3 aNormal; varying vec2 vP; void main() { vP = aPos.xz; gl_Position = uMvp * vec4(aPos + aNormal * 0.0, 1.0); }",
-        "precision mediump float; varying vec2 vP; void main() { float d = clamp(1.0 - length(vP), 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, d * d * 0.5 + d * 0.25); }",
+        "precision mediump float; uniform float uShow; varying vec2 vP; void main() { float d = clamp(1.0 - length(vP), 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (d * d * 0.5 + d * 0.25) * uShow); }",
     )
     private val uMvp = GLES20.glGetUniformLocation(id, "uMvp")
+    private val uShow = GLES20.glGetUniformLocation(id, "uShow")
+    /** 0 to 1. Seen from the side a flat shadow is only a dark line, so it fades out before that. */
+    var show = 1f
     private val floor = Mesh(floatArrayOf(-1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, -1f, 0f, 1f, 0f, 1f, 0f))
     private val mvp = FloatArray(16)
 
@@ -59,9 +62,10 @@ class ShadowProgram {
     }
 
     fun draw(lying: Boolean = false) {
+        if (show <= 0f) return
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        GLES20.glUseProgram(id); GLES20.glUniformMatrix4fv(uMvp, 1, false, if (lying) layDown(mvp) else mvp, 0)
+        GLES20.glUseProgram(id); GLES20.glUniform1f(uShow, show); GLES20.glUniformMatrix4fv(uMvp, 1, false, if (lying) layDown(mvp) else mvp, 0)
         floor.draw()
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
     }
